@@ -1,0 +1,92 @@
+{
+  "$schema": "https://raw.githubusercontent.com/nginxui/plugin-spec/main/schema/plugin.schema.json",
+  "id": "io.github.limuhua.aliyun-cdn-cert",
+  "name": "Aliyun CDN Certificate Deploy",
+  "version": "1.0.0",
+  "description": "Push Nginx UI certificates and their private keys to Alibaba Cloud CDN accelerated domains.",
+  "author": "LiMuhua",
+  "api_version": 1,
+  "min_nginx_ui_version": "3.0.0",
+  "i18n": {
+    "zh_CN": {
+      "name": "阿里云 CDN 证书部署",
+      "description": "把 Nginx UI 签发或续期的证书推送到阿里云 CDN 加速域名。",
+      "permission_reasons": {
+        "cert.deploy": "Nginx UI 部署证书时，插件需要接收证书与私钥，才能上传到阿里云 CDN。",
+        "network": "插件需要调用阿里云 CDN API，把证书设置到配置的加速域名。"
+      }
+    }
+  },
+  "server": {
+    "executables": {
+      "linux-amd64": "dist/linux-amd64/aliyun-cdn-cert",
+      "linux-arm64": "dist/linux-arm64/aliyun-cdn-cert",
+      "windows-amd64": "dist/windows-amd64/aliyun-cdn-cert.exe",
+      "darwin-arm64": "dist/darwin-arm64/aliyun-cdn-cert"
+    },
+    "lifecycle": "on_demand",
+    "idle_timeout_seconds": 300,
+    "resources": {
+      "memory_mb": 256,
+      "cpu_percent": 50,
+      "recommended_memory_mb": 512
+    }
+  },
+  "capabilities": [
+    "cert.deploy"
+  ],
+  "permissions": [
+    "cert.deploy",
+    "network"
+  ],
+  "network_hosts": [
+    "cdn.aliyuncs.com",
+    "cdn.ap-southeast-1.aliyuncs.com"
+  ],
+  "permission_reasons": {
+    "cert.deploy": "To receive the certificate and private key when Nginx UI deploys a certificate to an Aliyun CDN target.",
+    "network": "To call the Alibaba Cloud CDN API and set the certificate on the configured accelerated domain."
+  },
+  "deploy": {
+    "targets": [
+      {
+        "code": "aliyun-cdn",
+        "name": "Aliyun CDN",
+        "configuration": {
+          "fields": [
+            {
+              "key": "access_key_id",
+              "type": "text",
+              "display_name": "AccessKey ID",
+              "help_text": "阿里云 AccessKey ID，建议使用只授予 CDN 证书权限的 RAM 子账号。",
+              "required": true,
+              "secret": true
+            },
+            {
+              "key": "access_key_secret",
+              "type": "text",
+              "display_name": "AccessKey Secret",
+              "help_text": "AccessKey ID 对应的 Secret，由 Nginx UI 加密存储并在界面遮罩。",
+              "required": true,
+              "secret": true
+            },
+            {
+              "key": "cdn_domain",
+              "type": "text",
+              "display_name": "CDN 加速域名",
+              "help_text": "已在阿里云 CDN 添加并开启 HTTPS 的加速域名，例如 cdn.example.com。不能带协议、路径、通配符，也不能是 IP 字面量。",
+              "required": true
+            },
+            {
+              "key": "cert_region",
+              "type": "text",
+              "display_name": "证书区域",
+              "help_text": "留空默认 cn-hangzhou；国际站填 ap-southeast-1。",
+              "required": false
+            }
+          ]
+        }
+      }
+    ]
+  }
+}
