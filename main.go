@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -11,6 +12,7 @@ import (
 	cdn "github.com/alibabacloud-go/cdn-20180510/v10/client"
 	"github.com/alibabacloud-go/tea/tea"
 	sdk "github.com/nginxui/plugin-sdk-go"
+	"github.com/nginxui/plugin-sdk-go/protocol"
 )
 
 func main() {
@@ -18,6 +20,8 @@ func main() {
 }
 
 type clientFactory func(cfg config) (cdnAPI, error)
+
+var deployTotalTimeout = 4 * time.Minute
 
 // deployHandler implements sdk.DeployHandler and sdk.DeployValidator for the
 // aliyun-cdn target kind.
@@ -63,6 +67,8 @@ func (h *deployHandler) Push(ctx context.Context, req sdk.DeployRequest) (string
 	if err := ctx.Err(); err != nil {
 		return "", sdk.Internal("deploy request was canceled before contacting Aliyun CDN")
 	}
+	ctx, cancel := context.WithTimeout(ctx, deployTotalTimeout)
+	defer cancel()
 
 	sdk.Infof("deploy push kind=%s dry_run=%t", targetKind, req.DryRun)
 
@@ -79,53 +85,83 @@ func (h *deployHandler) Push(ctx context.Context, req sdk.DeployRequest) (string
 }
 
 func (h *deployHandler) dryRun(ctx context.Context, client cdnAPI, cfg config, leaf *x509.Certificate) (string, error) {
-	resp, err := client.DescribeCdnDomainDetail(ctx, &cdn.DescribeCdnDomainDetailRequest{
-		DomainName: tea.String(cfg.CDNDomain),
-	})
-	if ctx.Err() != nil {
-		return "", sdk.Internal("deploy request canceled or timed out while contacting Aliyun CDN")
-	}
-	if err != nil {
-		return "", aliyunFailure(err, cfg)
-	}
-	if resp == nil || resp.Body == nil || resp.Body.GetDomainDetailModel == nil {
-		return "", sdk.Internal("Aliyun CDN returned an empty domain detail response")
+	requestID := ""
+	status := ""
+	for i, domain := range cfg.CDNDomains {
+		resp, err := client.DescribeCdnDomainDetail(ctx, &cdn.DescribeCdnDomainDetailRequest{
+			DomainName: tea.String(domain),
+		})
+		if ctx.Err() != nil {
+			return "", sdk.Internal("deploy request canceled or timed out while contacting Aliyun CDN")
+		}
+		if err != nil {
+			return "", withDomainEntry(aliyunFailure(err, cfg), i+1, len(cfg.CDNDomains))
+		}
+		if resp == nil || resp.Body == nil || resp.Body.GetDomainDetailModel == nil {
+			return "", sdk.Internal("Aliyun CDN returned an empty domain detail response")
+		}
+		if i == 0 {
+			requestID = tea.StringValue(resp.Body.RequestId)
+			status = tea.StringValue(resp.Body.GetDomainDetailModel.ServerCertificateStatus)
+		}
 	}
 
-	requestID := tea.StringValue(resp.Body.RequestId)
-	status := tea.StringValue(resp.Body.GetDomainDetailModel.ServerCertificateStatus)
-	sdk.Infof("deploy dry run succeeded request_id=%s", requestID)
-	return dryRunMessage(leaf.NotAfter, status, requestID), nil
+	sdk.Infof("deploy dry run succeeded domains=%d request_id=%s", len(cfg.CDNDomains), requestID)
+	return dryRunMessage(len(cfg.CDNDomains), leaf.NotAfter, status, requestID), nil
 }
 
 func (h *deployHandler) push(ctx context.Context, client cdnAPI, cfg config, cert sdk.DeployCertificate, leaf *x509.Certificate) (string, error) {
-	resp, err := client.SetCdnDomainSSLCertificate(ctx, &cdn.SetCdnDomainSSLCertificateRequest{
-		DomainName:  tea.String(cfg.CDNDomain),
-		CertType:    tea.String("upload"),
-		SSLProtocol: tea.String("on"),
-		SSLPub:      tea.String(fullChainPEM(cert)),
-		SSLPri:      tea.String(cert.PrivateKeyPEM),
-		CertRegion:  tea.String(cfg.CertRegion),
-	})
-	if ctx.Err() != nil {
-		return "", sdk.Internal("deploy request canceled or timed out while contacting Aliyun CDN")
-	}
-	if err != nil {
-		return "", aliyunFailure(err, cfg)
+	requestID := ""
+	for i, domain := range cfg.CDNDomains {
+		resp, err := client.SetCdnDomainSSLCertificate(ctx, &cdn.SetCdnDomainSSLCertificateRequest{
+			DomainName:  tea.String(domain),
+			CertType:    tea.String("upload"),
+			SSLProtocol: tea.String("on"),
+			SSLPub:      tea.String(fullChainPEM(cert)),
+			SSLPri:      tea.String(cert.PrivateKeyPEM),
+			CertRegion:  tea.String(cfg.CertRegion),
+		})
+		if ctx.Err() != nil {
+			return "", sdk.Internal("deploy request canceled or timed out while contacting Aliyun CDN")
+		}
+		if err != nil {
+			return "", withDomainEntry(aliyunFailure(err, cfg), i+1, len(cfg.CDNDomains))
+		}
+
+		if resp != nil && resp.Body != nil {
+			if i == 0 {
+				requestID = tea.StringValue(resp.Body.RequestId)
+			}
+		} else {
+			sdk.Warnf("deploy push returned an empty response body from Aliyun CDN; treating it as success")
+		}
 	}
 
-	requestID := ""
-	if resp != nil && resp.Body != nil {
-		requestID = tea.StringValue(resp.Body.RequestId)
-	} else {
-		sdk.Warnf("deploy push returned an empty response body from Aliyun CDN; treating it as success")
+	sdk.Infof("deploy push succeeded domains=%d request_id=%s", len(cfg.CDNDomains), requestID)
+	return successMessage(len(cfg.CDNDomains), leaf.NotAfter, requestID), nil
+}
+
+// withDomainEntry annotates an InvalidConfig error for the cdn_domain field
+// with the one-based entry index and total count. It never includes the
+// domain value. Other errors pass through unchanged.
+func withDomainEntry(err error, entry, total int) error {
+	var rpcErr *protocol.Error
+	if !errors.As(err, &rpcErr) || rpcErr.Code != protocol.CodeInvalidConfig {
+		return err
 	}
-	sdk.Infof("deploy push succeeded request_id=%s", requestID)
-	return successMessage(leaf.NotAfter, requestID), nil
+	data, ok := rpcErr.Data.(protocol.InvalidConfigData)
+	if !ok || data.Field != fieldCDNDomain {
+		return err
+	}
+	return &protocol.Error{
+		Code:    rpcErr.Code,
+		Message: fmt.Sprintf("%s (entry %d of %d)", rpcErr.Message, entry, total),
+		Data:    rpcErr.Data,
+	}
 }
 
 // validateCertificate proves that the certificate and private key form a
-// pair, parses the leaf and checks that it covers the CDN domain.
+// pair, parses the leaf and checks that it covers every CDN domain.
 func validateCertificate(cert sdk.DeployCertificate, cfg config) (*x509.Certificate, error) {
 	if strings.TrimSpace(cert.CertificatePEM) == "" {
 		return nil, sdk.InvalidParams("certificate_pem is empty")
@@ -146,9 +182,12 @@ func validateCertificate(cert sdk.DeployCertificate, cfg config) (*x509.Certific
 	if err != nil {
 		return nil, sdk.InvalidParams("certificate_pem is not a valid X.509 certificate")
 	}
-	if !certificateCoversDomain(leaf, cfg.CDNDomain) {
-		return nil, sdk.InvalidConfig(fieldCDNDomain,
-			"The certificate does not cover the configured CDN domain. Add the exact hostname or a matching single-level wildcard to the certificate")
+	for i, domain := range cfg.CDNDomains {
+		if !certificateCoversDomain(leaf, domain) {
+			return nil, sdk.InvalidConfig(fieldCDNDomain,
+				fmt.Sprintf("The certificate does not cover CDN domain entry %d of %d. Add the exact hostname or a matching single-level wildcard to the certificate",
+					i+1, len(cfg.CDNDomains)))
+		}
 	}
 	return leaf, nil
 }
@@ -163,9 +202,9 @@ func fullChainPEM(cert sdk.DeployCertificate) string {
 	return chain
 }
 
-func dryRunMessage(notAfter time.Time, sslStatus, requestID string) string {
+func dryRunMessage(domainCount int, notAfter time.Time, sslStatus, requestID string) string {
 	var b strings.Builder
-	b.WriteString("Dry run: Aliyun CDN credentials and target verified; would upload the certificate")
+	fmt.Fprintf(&b, "Dry run: Aliyun CDN credentials and %s verified; would upload the certificate", domainCountLabel(domainCount))
 	fmt.Fprintf(&b, " (expires %s) with SSL enabled", notAfter.UTC().Format(time.RFC3339))
 	if sslStatus != "" {
 		fmt.Fprintf(&b, "; current SSL status is %s", sslStatus)
@@ -178,13 +217,20 @@ func dryRunMessage(notAfter time.Time, sslStatus, requestID string) string {
 	return b.String()
 }
 
-func successMessage(notAfter time.Time, requestID string) string {
+func successMessage(domainCount int, notAfter time.Time, requestID string) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "Certificate deployed to the Aliyun CDN target with SSL enabled; expires %s",
-		notAfter.UTC().Format(time.RFC3339))
+	fmt.Fprintf(&b, "Certificate deployed to %s on the Aliyun CDN target with SSL enabled; expires %s",
+		domainCountLabel(domainCount), notAfter.UTC().Format(time.RFC3339))
 	if requestID != "" {
 		fmt.Fprintf(&b, "; RequestId: %s", requestID)
 	}
 	b.WriteString(".")
 	return b.String()
+}
+
+func domainCountLabel(count int) string {
+	if count == 1 {
+		return "1 CDN domain"
+	}
+	return fmt.Sprintf("%d CDN domains", count)
 }

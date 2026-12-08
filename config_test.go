@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/x509"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -12,7 +13,6 @@ import (
 	cdn "github.com/alibabacloud-go/cdn-20180510/v10/client"
 	openapiutil "github.com/alibabacloud-go/darabonba-openapi/v2/utils"
 	"github.com/alibabacloud-go/tea/tea"
-	sdk "github.com/nginxui/plugin-sdk-go"
 	"github.com/nginxui/plugin-sdk-go/protocol"
 )
 
@@ -27,16 +27,111 @@ func TestParseConfigDefaultsAndNormalizes(t *testing.T) {
 	}
 
 	if cfg.AccessKeyID != "LTAI-test-id" {
-		t.Fatalf("AccessKeyID = %q (len %d)", sdk.Redact(cfg.AccessKeyID), len(cfg.AccessKeyID))
+		t.Fatalf("AccessKeyID has unexpected length %d", len(cfg.AccessKeyID))
 	}
 	if cfg.AccessKeySecret != "test-secret" {
 		t.Fatalf("AccessKeySecret has unexpected length %d", len(cfg.AccessKeySecret))
 	}
-	if cfg.CDNDomain != "cdn.example.com" {
-		t.Fatalf("CDNDomain was not normalized to the expected value")
+	if len(cfg.CDNDomains) != 1 || cfg.CDNDomains[0] != "cdn.example.com" {
+		t.Fatalf("CDNDomains was not normalized to the expected single value")
 	}
 	if cfg.CertRegion != regionDefault {
 		t.Fatalf("CertRegion was not the default value")
+	}
+}
+
+func TestParseConfigSplitsMultipleDomains(t *testing.T) {
+	raw := " A.Example.COM.\nB.Example.COM\r\nc.example.com, d.example.com," +
+		" e.example.com; f.example.com; g.example.com h.example.com\t" +
+		"i.example.com，J.example.com；K.example.com、l.example.com"
+	cfg, err := parseConfig(map[string]string{
+		fieldAccessKeyID:     "LTAI-test-id",
+		fieldAccessKeySecret: "test-secret",
+		fieldCDNDomain:       raw,
+	})
+	if err != nil {
+		t.Fatalf("parseConfig returned %v", err)
+	}
+
+	want := []string{
+		"a.example.com", "b.example.com", "c.example.com", "d.example.com",
+		"e.example.com", "f.example.com", "g.example.com", "h.example.com",
+		"i.example.com", "j.example.com", "k.example.com", "l.example.com",
+	}
+	if len(cfg.CDNDomains) != len(want) {
+		t.Fatalf("got %d domains, want %d", len(cfg.CDNDomains), len(want))
+	}
+	for i := range want {
+		if cfg.CDNDomains[i] != want[i] {
+			t.Fatalf("domain order or normalization differs at index %d", i)
+		}
+	}
+}
+
+func TestParseConfigDeduplicatesDomains(t *testing.T) {
+	cfg, err := parseConfig(map[string]string{
+		fieldAccessKeyID:     "LTAI-test-id",
+		fieldAccessKeySecret: "test-secret",
+		fieldCDNDomain:       "b.example.com, A.example.com, b.example.com; a.example.com.",
+	})
+	if err != nil {
+		t.Fatalf("parseConfig returned %v", err)
+	}
+	want := []string{"b.example.com", "a.example.com"}
+	if len(cfg.CDNDomains) != len(want) {
+		t.Fatalf("got %d domains, want %d", len(cfg.CDNDomains), len(want))
+	}
+	for i := range want {
+		if cfg.CDNDomains[i] != want[i] {
+			t.Fatalf("domain order or normalization differs at index %d", i)
+		}
+	}
+}
+
+func TestParseConfigAcceptsExactlyMaxDomains(t *testing.T) {
+	names := make([]string, maxCDNDomains)
+	for i := range names {
+		names[i] = fmt.Sprintf("d%d.example.com", i)
+	}
+	cfg, err := parseConfig(map[string]string{
+		fieldAccessKeyID:     "LTAI-test-id",
+		fieldAccessKeySecret: "test-secret",
+		fieldCDNDomain:       strings.Join(names, ","),
+	})
+	if err != nil {
+		t.Fatalf("parseConfig returned %v for exactly %d domains", err, maxCDNDomains)
+	}
+	if len(cfg.CDNDomains) != maxCDNDomains {
+		t.Fatalf("got %d domains, want %d", len(cfg.CDNDomains), maxCDNDomains)
+	}
+}
+
+func TestParseConfigRejectsTooManyDomains(t *testing.T) {
+	names := make([]string, maxCDNDomains+1)
+	for i := range names {
+		names[i] = fmt.Sprintf("d%d.example.com", i)
+	}
+	_, err := parseConfig(map[string]string{
+		fieldAccessKeyID:     "LTAI-test-id",
+		fieldAccessKeySecret: "test-secret",
+		fieldCDNDomain:       strings.Join(names, ","),
+	})
+	assertInvalidConfigError(t, err, fieldCDNDomain)
+}
+
+func TestParseConfigDomainEntryErrorDoesNotLeakValue(t *testing.T) {
+	const badEntry = "https://secret.example.com"
+	_, err := parseConfig(map[string]string{
+		fieldAccessKeyID:     "LTAI-test-id",
+		fieldAccessKeySecret: "test-secret",
+		fieldCDNDomain:       "ok.example.com," + badEntry,
+	})
+	assertInvalidConfigError(t, err, fieldCDNDomain)
+	if strings.Contains(err.Error(), badEntry) || strings.Contains(err.Error(), "secret.example.com") {
+		t.Fatalf("error message leaked the invalid domain value")
+	}
+	if !strings.Contains(err.Error(), "entry 2") {
+		t.Fatalf("error message does not identify the failing entry")
 	}
 }
 
@@ -249,8 +344,8 @@ func TestNewCDNClientConfig(t *testing.T) {
 		if got := tea.IntValue(client.ConnectTimeout); got != 10000 {
 			t.Fatalf("case %d: ConnectTimeout = %d, want 10000", i, got)
 		}
-		if got := tea.IntValue(client.ReadTimeout); got != 120000 {
-			t.Fatalf("case %d: ReadTimeout = %d, want 120000", i, got)
+		if got := tea.IntValue(client.ReadTimeout); got != 30000 {
+			t.Fatalf("case %d: ReadTimeout = %d, want 30000", i, got)
 		}
 	}
 }

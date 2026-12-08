@@ -134,12 +134,18 @@ type fakeCDN struct {
 	describeCalls int
 	setCalls      int
 
-	describeReq  *cdn.DescribeCdnDomainDetailRequest
-	setReq       *cdn.SetCdnDomainSSLCertificateRequest
-	describeResp *cdn.DescribeCdnDomainDetailResponse
-	setResp      *cdn.SetCdnDomainSSLCertificateResponse
-	describeErr  error
-	setErr       error
+	describeReq   *cdn.DescribeCdnDomainDetailRequest
+	setReq        *cdn.SetCdnDomainSSLCertificateRequest
+	describeReqs  []*cdn.DescribeCdnDomainDetailRequest
+	setReqs       []*cdn.SetCdnDomainSSLCertificateRequest
+	describeResp  *cdn.DescribeCdnDomainDetailResponse
+	setResp       *cdn.SetCdnDomainSSLCertificateResponse
+	describeResps []*cdn.DescribeCdnDomainDetailResponse
+	setResps      []*cdn.SetCdnDomainSSLCertificateResponse
+	describeErr   error
+	setErr        error
+	describeErrAt map[int]error
+	setErrAt      map[int]error
 
 	describeHook func(context.Context)
 	setHook      func(context.Context)
@@ -148,8 +154,15 @@ type fakeCDN struct {
 func (f *fakeCDN) DescribeCdnDomainDetail(ctx context.Context, req *cdn.DescribeCdnDomainDetailRequest) (*cdn.DescribeCdnDomainDetailResponse, error) {
 	f.describeCalls++
 	f.describeReq = req
+	f.describeReqs = append(f.describeReqs, req)
 	if f.describeHook != nil {
 		f.describeHook(ctx)
+	}
+	if err := f.describeErrAt[f.describeCalls]; err != nil {
+		return nil, err
+	}
+	if f.describeCalls <= len(f.describeResps) {
+		return f.describeResps[f.describeCalls-1], f.describeErr
 	}
 	return f.describeResp, f.describeErr
 }
@@ -157,8 +170,15 @@ func (f *fakeCDN) DescribeCdnDomainDetail(ctx context.Context, req *cdn.Describe
 func (f *fakeCDN) SetCdnDomainSSLCertificate(ctx context.Context, req *cdn.SetCdnDomainSSLCertificateRequest) (*cdn.SetCdnDomainSSLCertificateResponse, error) {
 	f.setCalls++
 	f.setReq = req
+	f.setReqs = append(f.setReqs, req)
 	if f.setHook != nil {
 		f.setHook(ctx)
+	}
+	if err := f.setErrAt[f.setCalls]; err != nil {
+		return nil, err
+	}
+	if f.setCalls <= len(f.setResps) {
+		return f.setResps[f.setCalls-1], f.setErr
 	}
 	return f.setResp, f.setErr
 }
