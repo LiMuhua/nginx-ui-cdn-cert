@@ -42,7 +42,7 @@ func newCDNClient(cfg config) (cdnAPI, error) {
 		AccessKeySecret: tea.String(cfg.AccessKeySecret),
 		Endpoint:        tea.String(endpointForRegion(cfg.CertRegion)),
 		ConnectTimeout:  tea.Int(10000),
-		ReadTimeout:     tea.Int(120000),
+		ReadTimeout:     tea.Int(30000),
 	})
 	if err != nil {
 		return nil, err

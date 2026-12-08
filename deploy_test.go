@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -32,7 +33,7 @@ func TestPushDryRunOnlyCallsDescribe(t *testing.T) {
 	if got := tea.StringValue(fake.describeReq.DomainName); got != "cdn.example.com" {
 		t.Fatalf("Describe DomainName was not the configured value")
 	}
-	for _, want := range []string{"Dry run", "No changes were made", "request-dry-run", "current SSL status is off", cert.leaf.NotAfter.UTC().Format(time.RFC3339)} {
+	for _, want := range []string{"Dry run", "No changes were made", "request-dry-run", "1 CDN domain", "current SSL status is off", cert.leaf.NotAfter.UTC().Format(time.RFC3339)} {
 		if !strings.Contains(message, want) {
 			t.Fatalf("dry run message does not contain the required token")
 		}
@@ -99,7 +100,7 @@ func TestPushRealSetRequestFields(t *testing.T) {
 		t.Fatalf("SSLPub does not contain leaf followed by chain")
 	}
 
-	for _, want := range []string{"request-set", cert.leaf.NotAfter.UTC().Format(time.RFC3339)} {
+	for _, want := range []string{"request-set", "1 CDN domain", cert.leaf.NotAfter.UTC().Format(time.RFC3339)} {
 		if !strings.Contains(message, want) {
 			t.Fatalf("success message does not contain the required token")
 		}
@@ -116,6 +117,464 @@ func TestPushRealSetRequestFields(t *testing.T) {
 		cert.keyPEM,
 		cert.certPEM,
 		cert.chainPEM,
+	)
+}
+
+func TestPushDryRunMultipleDomains(t *testing.T) {
+	cert := makeTestCertificate(t, []string{"a.example.com", "b.example.com", "c.example.com"})
+	values := validConfigValues()
+	values[fieldCDNDomain] = "a.example.com\nb.example.com, c.example.com"
+	values[fieldCertRegion] = regionInternational
+	fake := &fakeCDN{describeResps: []*cdn.DescribeCdnDomainDetailResponse{
+		describeResponse("request-first", "a.example.com", "off"),
+		describeResponse("request-second", "b.example.com", "on"),
+		describeResponse("request-third", "c.example.com", "on"),
+	}}
+	handler := handlerWith(fake)
+
+	message, err := handler.Push(context.Background(), deployRequest(values, cert, true))
+	if err != nil {
+		t.Fatalf("Push returned %v", err)
+	}
+	if fake.describeCalls != 3 {
+		t.Fatalf("Describe calls = %d, want 3", fake.describeCalls)
+	}
+	if fake.setCalls != 0 {
+		t.Fatalf("Set calls = %d, want 0 in a dry run", fake.setCalls)
+	}
+	wantDomains := []string{"a.example.com", "b.example.com", "c.example.com"}
+	for i, want := range wantDomains {
+		if got := tea.StringValue(fake.describeReqs[i].DomainName); got != want {
+			t.Fatalf("Describe request %d DomainName was not the expected entry", i+1)
+		}
+	}
+	for _, want := range []string{"Dry run", "3 CDN domains", "request-first", "current SSL status is off", cert.leaf.NotAfter.UTC().Format(time.RFC3339)} {
+		if !strings.Contains(message, want) {
+			t.Fatalf("dry run message does not contain the required token")
+		}
+	}
+	if strings.Contains(message, "request-second") || strings.Contains(message, "request-third") {
+		t.Fatalf("dry run message used a RequestId other than the first domain")
+	}
+	if strings.Contains(message, "current SSL status is on") {
+		t.Fatalf("dry run message used an SSL status other than the first domain")
+	}
+	assertNoSecrets(t, message,
+		values[fieldAccessKeyID],
+		values[fieldAccessKeySecret],
+		values[fieldCertRegion],
+		"a.example.com", "b.example.com", "c.example.com",
+		cert.keyPEM, cert.certPEM, cert.chainPEM,
+	)
+}
+
+func TestPushMultipleDomains(t *testing.T) {
+	cert := makeTestCertificate(t, []string{"a.example.com", "b.example.com", "c.example.com"})
+	values := validConfigValues()
+	values[fieldCDNDomain] = "a.example.com\nb.example.com, c.example.com"
+	values[fieldCertRegion] = regionInternational
+	fake := &fakeCDN{setResps: []*cdn.SetCdnDomainSSLCertificateResponse{
+		setResponse("request-first"),
+		setResponse("request-second"),
+		setResponse("request-third"),
+	}}
+	handler := handlerWith(fake)
+
+	message, err := handler.Push(context.Background(), deployRequest(values, cert, false))
+	if err != nil {
+		t.Fatalf("Push returned %v", err)
+	}
+	if fake.setCalls != 3 {
+		t.Fatalf("Set calls = %d, want 3", fake.setCalls)
+	}
+	if fake.describeCalls != 0 {
+		t.Fatalf("Describe calls = %d, want 0 for a real push", fake.describeCalls)
+	}
+
+	wantDomains := []string{"a.example.com", "b.example.com", "c.example.com"}
+	wantChain := cert.certPEM
+	if !strings.HasSuffix(wantChain, "\n") {
+		wantChain += "\n"
+	}
+	wantChain += cert.chainPEM
+	if !strings.HasSuffix(wantChain, "\n") {
+		wantChain += "\n"
+	}
+	for i, want := range wantDomains {
+		req := fake.setReqs[i]
+		if got := tea.StringValue(req.DomainName); got != want {
+			t.Fatalf("Set request %d DomainName was not the expected entry", i+1)
+		}
+		if got := tea.StringValue(req.CertType); got != "upload" {
+			t.Fatalf("Set request %d CertType was not upload", i+1)
+		}
+		if got := tea.StringValue(req.SSLProtocol); got != "on" {
+			t.Fatalf("Set request %d SSLProtocol was not on", i+1)
+		}
+		if got := tea.StringValue(req.CertRegion); got != regionInternational {
+			t.Fatalf("Set request %d CertRegion was not the configured value", i+1)
+		}
+		if got := tea.StringValue(req.SSLPri); got != cert.keyPEM {
+			t.Fatalf("Set request %d SSLPri does not match the private key", i+1)
+		}
+		if got := tea.StringValue(req.SSLPub); got != wantChain {
+			t.Fatalf("Set request %d SSLPub does not contain leaf followed by chain", i+1)
+		}
+	}
+
+	for _, want := range []string{"request-first", "3 CDN domains", cert.leaf.NotAfter.UTC().Format(time.RFC3339)} {
+		if !strings.Contains(message, want) {
+			t.Fatalf("success message does not contain the required token")
+		}
+	}
+	if strings.Contains(message, "request-second") || strings.Contains(message, "request-third") {
+		t.Fatalf("success message used a RequestId other than the first domain")
+	}
+	assertNoSecrets(t, message,
+		values[fieldAccessKeyID],
+		values[fieldAccessKeySecret],
+		values[fieldCertRegion],
+		"a.example.com", "b.example.com", "c.example.com",
+		cert.keyPEM, cert.certPEM, cert.chainPEM,
+	)
+}
+
+func TestPushRejectsPartiallyCoveredDomains(t *testing.T) {
+	cert := makeTestCertificate(t, []string{"a.example.com", "b.example.com"})
+	values := validConfigValues()
+	values[fieldCDNDomain] = "a.example.com,b.example.com,c.example.com"
+	fake := &fakeCDN{}
+	handler := handlerWith(fake)
+
+	_, err := handler.Push(context.Background(), deployRequest(values, cert, false))
+	assertInvalidConfigError(t, err, fieldCDNDomain)
+	if fake.describeCalls != 0 || fake.setCalls != 0 {
+		t.Fatalf("Aliyun API was called although one domain is not covered")
+	}
+	if !strings.Contains(err.Error(), "entry 3 of 3") {
+		t.Fatalf("error message does not identify the uncovered entry")
+	}
+	if strings.Contains(err.Error(), "c.example.com") || strings.Contains(err.Error(), "a.example.com") || strings.Contains(err.Error(), "b.example.com") {
+		t.Fatalf("error message leaked a configured domain")
+	}
+}
+
+func TestPushStopsAtFailingDomain(t *testing.T) {
+	cert := makeTestCertificate(t, []string{"a.example.com", "b.example.com", "c.example.com"})
+	values := validConfigValues()
+	values[fieldCDNDomain] = "a.example.com,b.example.com,c.example.com"
+	fake := &fakeCDN{
+		setResp: setResponse("request-multi"),
+		setErrAt: map[int]error{
+			2: dara.NewSDKError(map[string]interface{}{
+				"code":       "InternalError",
+				"message":    "upstream failed for b.example.com",
+				"statusCode": 500,
+			}),
+		},
+	}
+	handler := handlerWith(fake)
+
+	message, err := handler.Push(context.Background(), deployRequest(values, cert, false))
+	if message != "" {
+		t.Fatalf("Push returned a message after a failure")
+	}
+	rpcErr := assertRPCErrorCode(t, err, protocol.CodeInternalError)
+	if fake.setCalls != 2 {
+		t.Fatalf("Set calls = %d, want 2 and no call for the third domain", fake.setCalls)
+	}
+	if len(fake.setReqs) != 2 {
+		t.Fatalf("recorded %d Set requests, want 2", len(fake.setReqs))
+	}
+	if strings.Contains(rpcErr.Message, "b.example.com") || strings.Contains(rpcErr.Message, "upstream failed") {
+		t.Fatalf("error message leaked the failing domain or remote text")
+	}
+	assertNoSecrets(t, rpcErr.Message,
+		values[fieldAccessKeyID],
+		values[fieldAccessKeySecret],
+		"a.example.com", "b.example.com", "c.example.com",
+		cert.keyPEM, cert.certPEM, cert.chainPEM,
+	)
+}
+
+func TestPushCancelsAtSecondDomain(t *testing.T) {
+	cert := makeTestCertificate(t, []string{"a.example.com", "b.example.com", "c.example.com"})
+	values := validConfigValues()
+	values[fieldCDNDomain] = "a.example.com,b.example.com,c.example.com"
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	fake := &fakeCDN{setResp: setResponse("request-multi")}
+	fake.setHook = func(context.Context) {
+		if fake.setCalls == 2 {
+			cancel()
+		}
+	}
+	handler := handlerWith(fake)
+
+	message, err := handler.Push(ctx, deployRequest(values, cert, false))
+	if message != "" {
+		t.Fatalf("Push returned a message after cancellation")
+	}
+	rpcErr := assertRPCErrorCode(t, err, protocol.CodeInternalError)
+	if fake.setCalls != 2 {
+		t.Fatalf("Set calls = %d, want 2 and no call for the third domain", fake.setCalls)
+	}
+	if !strings.Contains(rpcErr.Message, "canceled or timed out while contacting Aliyun CDN") {
+		t.Fatalf("unexpected cancellation message")
+	}
+	assertNoSecrets(t, rpcErr.Message,
+		values[fieldAccessKeyID],
+		values[fieldAccessKeySecret],
+		"a.example.com", "b.example.com", "c.example.com",
+		cert.keyPEM, cert.certPEM, cert.chainPEM,
+	)
+}
+
+func TestPushFirstDomainInvalidConfigAddsEntryOne(t *testing.T) {
+	cert := makeTestCertificate(t, []string{"a.example.com", "b.example.com", "c.example.com"})
+	values := validConfigValues()
+	values[fieldCDNDomain] = "a.example.com,b.example.com,c.example.com"
+	fake := &fakeCDN{
+		setErrAt: map[int]error{
+			1: dara.NewSDKError(map[string]interface{}{
+				"code":       "InvalidDomain.NotFound",
+				"message":    "The specified domain a.example.com does not exist.",
+				"statusCode": 404,
+			}),
+		},
+	}
+	handler := handlerWith(fake)
+
+	_, err := handler.Push(context.Background(), deployRequest(values, cert, false))
+	assertInvalidConfigError(t, err, fieldCDNDomain)
+	var rpcErr *protocol.Error
+	if !errors.As(err, &rpcErr) {
+		t.Fatalf("expected *protocol.Error")
+	}
+	if !strings.Contains(rpcErr.Message, "entry 1 of 3") {
+		t.Fatalf("error message does not identify the first entry")
+	}
+	if fake.setCalls != 1 {
+		t.Fatalf("Set calls = %d, want 1", fake.setCalls)
+	}
+	assertNoSecrets(t, rpcErr.Message,
+		values[fieldAccessKeyID],
+		values[fieldAccessKeySecret],
+		"a.example.com", "b.example.com", "c.example.com",
+		cert.keyPEM, cert.certPEM, cert.chainPEM,
+	)
+}
+
+func TestPushCredentialErrorsAreNotAnnotated(t *testing.T) {
+	cert := makeTestCertificate(t, []string{"a.example.com", "b.example.com", "c.example.com"})
+	values := validConfigValues()
+	values[fieldCDNDomain] = "a.example.com,b.example.com,c.example.com"
+
+	cases := []struct {
+		name      string
+		err       error
+		wantField string
+	}{
+		{
+			name:      "invalid access key id",
+			err:       dara.NewSDKError(map[string]interface{}{"code": "InvalidAccessKeyId.NotFound", "message": "The specified AccessKey ID does not exist.", "statusCode": 404}),
+			wantField: fieldAccessKeyID,
+		},
+		{
+			name:      "signature mismatch",
+			err:       dara.NewSDKError(map[string]interface{}{"code": "SignatureDoesNotMatch", "message": "The request signature does not match.", "statusCode": 400}),
+			wantField: fieldAccessKeySecret,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			fake := &fakeCDN{setErrAt: map[int]error{2: tc.err}}
+			handler := handlerWith(fake)
+
+			_, err := handler.Push(context.Background(), deployRequest(values, cert, false))
+			assertInvalidConfigError(t, err, tc.wantField)
+			var rpcErr *protocol.Error
+			if !errors.As(err, &rpcErr) {
+				t.Fatalf("expected *protocol.Error")
+			}
+			if strings.Contains(rpcErr.Message, "entry ") {
+				t.Fatalf("credential error was annotated with a domain entry")
+			}
+			if fake.setCalls != 2 {
+				t.Fatalf("Set calls = %d, want 2", fake.setCalls)
+			}
+			assertNoSecrets(t, rpcErr.Message,
+				values[fieldAccessKeyID],
+				values[fieldAccessKeySecret],
+				"a.example.com", "b.example.com", "c.example.com",
+				cert.keyPEM, cert.certPEM, cert.chainPEM,
+			)
+		})
+	}
+}
+
+func TestPushStopsAfterOverallTimeout(t *testing.T) {
+	previous := deployTotalTimeout
+	deployTotalTimeout = 10 * time.Millisecond
+	defer func() {
+		deployTotalTimeout = previous
+	}()
+
+	cert := makeTestCertificate(t, []string{"a.example.com", "b.example.com", "c.example.com"})
+	values := validConfigValues()
+	values[fieldCDNDomain] = "a.example.com,b.example.com,c.example.com"
+	fake := &fakeCDN{describeResps: []*cdn.DescribeCdnDomainDetailResponse{
+		describeResponse("request-first", "a.example.com", "off"),
+		describeResponse("request-second", "b.example.com", "on"),
+		describeResponse("request-third", "c.example.com", "on"),
+	}}
+	fake.describeHook = func(context.Context) {
+		time.Sleep(50 * time.Millisecond)
+	}
+	handler := handlerWith(fake)
+
+	message, err := handler.Push(context.Background(), deployRequest(values, cert, true))
+	if message != "" {
+		t.Fatalf("Push returned a message after the overall timeout")
+	}
+	rpcErr := assertRPCErrorCode(t, err, protocol.CodeInternalError)
+	if fake.describeCalls != 1 {
+		t.Fatalf("Describe calls = %d, want 1 and no later domains", fake.describeCalls)
+	}
+	if fake.setCalls != 0 {
+		t.Fatalf("Set calls = %d, want 0 in a dry run", fake.setCalls)
+	}
+	if !strings.Contains(rpcErr.Message, "canceled or timed out while contacting Aliyun CDN") {
+		t.Fatalf("unexpected overall-timeout message")
+	}
+	assertNoSecrets(t, rpcErr.Message,
+		values[fieldAccessKeyID],
+		values[fieldAccessKeySecret],
+		"a.example.com", "b.example.com", "c.example.com",
+		cert.keyPEM, cert.certPEM, cert.chainPEM,
+	)
+}
+
+func TestPushSecondDomainInvalidConfigAddsEntryIndex(t *testing.T) {
+	cert := makeTestCertificate(t, []string{"a.example.com", "b.example.com", "c.example.com"})
+	values := validConfigValues()
+	values[fieldCDNDomain] = "a.example.com,b.example.com,c.example.com"
+	fake := &fakeCDN{
+		setResps: []*cdn.SetCdnDomainSSLCertificateResponse{setResponse("request-first")},
+		setErrAt: map[int]error{
+			2: dara.NewSDKError(map[string]interface{}{
+				"code":       "InvalidDomain.NotFound",
+				"message":    "The specified domain b.example.com does not exist.",
+				"statusCode": 404,
+			}),
+		},
+	}
+	handler := handlerWith(fake)
+
+	_, err := handler.Push(context.Background(), deployRequest(values, cert, false))
+	assertInvalidConfigError(t, err, fieldCDNDomain)
+	var rpcErr *protocol.Error
+	if !errors.As(err, &rpcErr) {
+		t.Fatalf("expected *protocol.Error")
+	}
+	if !strings.Contains(rpcErr.Message, "entry 2 of 3") {
+		t.Fatalf("error message does not identify the failing entry")
+	}
+	if strings.Contains(rpcErr.Message, "b.example.com") || strings.Contains(rpcErr.Message, "The specified domain") {
+		t.Fatalf("error message leaked the domain or remote text")
+	}
+	if fake.setCalls != 2 {
+		t.Fatalf("Set calls = %d, want 2", fake.setCalls)
+	}
+	assertNoSecrets(t, rpcErr.Message,
+		values[fieldAccessKeyID],
+		values[fieldAccessKeySecret],
+		"a.example.com", "b.example.com", "c.example.com",
+		cert.keyPEM, cert.certPEM, cert.chainPEM,
+	)
+}
+
+func TestPushDryRunStopsAtFailingDomain(t *testing.T) {
+	cert := makeTestCertificate(t, []string{"a.example.com", "b.example.com", "c.example.com"})
+	values := validConfigValues()
+	values[fieldCDNDomain] = "a.example.com,b.example.com,c.example.com"
+	fake := &fakeCDN{
+		describeResps: []*cdn.DescribeCdnDomainDetailResponse{
+			describeResponse("request-first", "a.example.com", "off"),
+		},
+		describeErrAt: map[int]error{
+			2: dara.NewSDKError(map[string]interface{}{
+				"code":       "InvalidDomain.NotFound",
+				"message":    "The specified domain b.example.com does not exist.",
+				"statusCode": 404,
+			}),
+		},
+	}
+	handler := handlerWith(fake)
+
+	_, err := handler.Push(context.Background(), deployRequest(values, cert, true))
+	assertInvalidConfigError(t, err, fieldCDNDomain)
+	var rpcErr *protocol.Error
+	if !errors.As(err, &rpcErr) {
+		t.Fatalf("expected *protocol.Error")
+	}
+	if !strings.Contains(rpcErr.Message, "entry 2 of 3") {
+		t.Fatalf("error message does not identify the failing entry")
+	}
+	if fake.describeCalls != 2 {
+		t.Fatalf("Describe calls = %d, want 2", fake.describeCalls)
+	}
+	if fake.setCalls != 0 {
+		t.Fatalf("Set calls = %d, want 0 in a dry run", fake.setCalls)
+	}
+	assertNoSecrets(t, rpcErr.Message,
+		values[fieldAccessKeyID],
+		values[fieldAccessKeySecret],
+		"a.example.com", "b.example.com", "c.example.com",
+		cert.keyPEM, cert.certPEM, cert.chainPEM,
+	)
+}
+
+func TestPushDryRunCancelsAtSecondDomain(t *testing.T) {
+	cert := makeTestCertificate(t, []string{"a.example.com", "b.example.com", "c.example.com"})
+	values := validConfigValues()
+	values[fieldCDNDomain] = "a.example.com,b.example.com,c.example.com"
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	fake := &fakeCDN{describeResps: []*cdn.DescribeCdnDomainDetailResponse{
+		describeResponse("request-first", "a.example.com", "off"),
+		describeResponse("request-second", "b.example.com", "on"),
+		describeResponse("request-third", "c.example.com", "on"),
+	}}
+	fake.describeHook = func(context.Context) {
+		if fake.describeCalls == 2 {
+			cancel()
+		}
+	}
+	handler := handlerWith(fake)
+
+	message, err := handler.Push(ctx, deployRequest(values, cert, true))
+	if message != "" {
+		t.Fatalf("Push returned a message after cancellation")
+	}
+	rpcErr := assertRPCErrorCode(t, err, protocol.CodeInternalError)
+	if fake.describeCalls != 2 {
+		t.Fatalf("Describe calls = %d, want 2 and no call for the third domain", fake.describeCalls)
+	}
+	if fake.setCalls != 0 {
+		t.Fatalf("Set calls = %d, want 0 in a dry run", fake.setCalls)
+	}
+	if !strings.Contains(rpcErr.Message, "canceled or timed out while contacting Aliyun CDN") {
+		t.Fatalf("unexpected cancellation message")
+	}
+	assertNoSecrets(t, rpcErr.Message,
+		values[fieldAccessKeyID],
+		values[fieldAccessKeySecret],
+		"a.example.com", "b.example.com", "c.example.com",
+		cert.keyPEM, cert.certPEM, cert.chainPEM,
 	)
 }
 
@@ -282,6 +741,7 @@ func TestPushMapsAliyunErrors(t *testing.T) {
 			_, err := handler.Push(context.Background(), deployRequest(values, cert, false))
 			if tc.wantCode == protocol.CodeInvalidConfig {
 				assertInvalidConfigError(t, err, tc.wantField)
+				assertNoSecrets(t, err.Error(), akID, akSecret, domain, values[fieldCertRegion], cert.keyPEM, cert.certPEM, cert.chainPEM)
 				return
 			}
 			rpcErr := assertRPCErrorCode(t, err, tc.wantCode)
@@ -317,6 +777,7 @@ func TestPushMapsAliyunErrors(t *testing.T) {
 
 func TestPushDryRunMapsDescribeError(t *testing.T) {
 	cert := makeTestCertificate(t, []string{"cdn.example.com"})
+	values := validConfigValues()
 	fake := &fakeCDN{
 		describeErr: dara.NewSDKError(map[string]interface{}{
 			"code":       "InvalidAccessKeyId.NotFound",
@@ -326,8 +787,15 @@ func TestPushDryRunMapsDescribeError(t *testing.T) {
 	}
 	handler := handlerWith(fake)
 
-	_, err := handler.Push(context.Background(), deployRequest(validConfigValues(), cert, true))
+	_, err := handler.Push(context.Background(), deployRequest(values, cert, true))
 	assertInvalidConfigError(t, err, fieldAccessKeyID)
+	assertNoSecrets(t, err.Error(),
+		values[fieldAccessKeyID],
+		values[fieldAccessKeySecret],
+		values[fieldCDNDomain],
+		values[fieldCertRegion],
+		cert.keyPEM, cert.certPEM, cert.chainPEM,
+	)
 	if fake.setCalls != 0 {
 		t.Fatalf("Set was called during a failed dry run")
 	}
@@ -473,8 +941,9 @@ func TestPushNilSetResponseIsStillSuccess(t *testing.T) {
 }
 
 func TestPushMessageDoesNotEchoCertificateName(t *testing.T) {
-	cert := makeTestCertificate(t, []string{"cdn.example.com"})
+	cert := makeTestCertificate(t, []string{"a.example.com", "b.example.com", "c.example.com"})
 	values := validConfigValues()
+	values[fieldCDNDomain] = "a.example.com,b.example.com,c.example.com"
 
 	for _, dryRun := range []bool{true, false} {
 		name := "real push"
@@ -483,10 +952,10 @@ func TestPushMessageDoesNotEchoCertificateName(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			req := deployRequest(values, cert, dryRun)
-			req.Certificate.Name = values[fieldCDNDomain]
+			req.Certificate.Name = "a.example.com"
 
 			fake := &fakeCDN{
-				describeResp: describeResponse("request-name", "cdn.example.com", "off"),
+				describeResp: describeResponse("request-name", "a.example.com", "off"),
 				setResp:      setResponse("request-name"),
 			}
 			handler := handlerWith(fake)
@@ -495,14 +964,14 @@ func TestPushMessageDoesNotEchoCertificateName(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Push returned %v", err)
 			}
-			if strings.Contains(message, values[fieldCDNDomain]) {
-				t.Fatalf("message echoed the certificate name that equals the CDN domain")
+			if strings.Contains(message, "a.example.com") {
+				t.Fatalf("message echoed the certificate name that equals the first CDN domain")
 			}
 			assertNoSecrets(t, message,
 				values[fieldAccessKeyID],
 				values[fieldAccessKeySecret],
-				values[fieldCDNDomain],
 				values[fieldCertRegion],
+				"a.example.com", "b.example.com", "c.example.com",
 				cert.keyPEM,
 				cert.certPEM,
 				cert.chainPEM,

@@ -2,7 +2,7 @@
   "$schema": "https://raw.githubusercontent.com/nginxui/plugin-spec/main/schema/plugin.schema.json",
   "id": "io.github.limuhua.aliyun-cdn-cert",
   "name": "Aliyun CDN Certificate Deploy",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Push Nginx UI certificates and their private keys to Alibaba Cloud CDN accelerated domains.",
   "author": "LiMuhua",
   "api_version": 1,
@@ -72,9 +72,9 @@
             },
             {
               "key": "cdn_domain",
-              "type": "text",
-              "display_name": "CDN 加速域名",
-              "help_text": "已在阿里云 CDN 添加并开启 HTTPS 的加速域名，例如 cdn.example.com。不能带协议、路径、通配符，也不能是 IP 字面量。",
+              "type": "textarea",
+              "display_name": "CDN 加速域名（可多个）",
+              "help_text": "每行一个，也可用英文逗号、分号、空格或中文逗号、分号、顿号分隔；全部域名必须被证书覆盖；不能是 IP 字面量。",
               "required": true
             },
             {

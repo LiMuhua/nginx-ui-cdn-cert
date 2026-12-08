@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/x509"
 	"errors"
+	"fmt"
 	"net"
 	"strings"
 
@@ -21,12 +22,14 @@ const (
 	regionInternational   = "ap-southeast-1"
 	endpointDomestic      = "cdn.aliyuncs.com"
 	endpointInternational = "cdn.ap-southeast-1.aliyuncs.com"
+
+	maxCDNDomains = 100
 )
 
 type config struct {
 	AccessKeyID     string
 	AccessKeySecret string
-	CDNDomain       string
+	CDNDomains      []string
 	CertRegion      string
 }
 
@@ -36,7 +39,7 @@ func parseConfig(values map[string]string) (config, error) {
 	cfg := config{
 		AccessKeyID:     strings.TrimSpace(values[fieldAccessKeyID]),
 		AccessKeySecret: strings.TrimSpace(values[fieldAccessKeySecret]),
-		CDNDomain:       normalizeDomain(values[fieldCDNDomain]),
+		CDNDomains:      parseCDNDomains(values[fieldCDNDomain]),
 		CertRegion:      strings.TrimSpace(values[fieldCertRegion]),
 	}
 
@@ -46,8 +49,12 @@ func parseConfig(values map[string]string) (config, error) {
 	if cfg.AccessKeySecret == "" {
 		return config{}, sdk.InvalidConfig(fieldAccessKeySecret, "AccessKey Secret is required")
 	}
-	if cfg.CDNDomain == "" {
-		return config{}, sdk.InvalidConfig(fieldCDNDomain, "CDN domain is required")
+	if len(cfg.CDNDomains) == 0 {
+		return config{}, sdk.InvalidConfig(fieldCDNDomain, "at least one CDN domain is required")
+	}
+	if len(cfg.CDNDomains) > maxCDNDomains {
+		return config{}, sdk.InvalidConfig(fieldCDNDomain,
+			fmt.Sprintf("at most %d CDN domains are allowed", maxCDNDomains))
 	}
 
 	if cfg.CertRegion == "" {
@@ -60,11 +67,42 @@ func parseConfig(values map[string]string) (config, error) {
 			"Certificate region must be empty, cn-hangzhou or ap-southeast-1")
 	}
 
-	if err := validateCDNDomain(cfg.CDNDomain); err != nil {
-		return config{}, sdk.InvalidConfig(fieldCDNDomain, err.Error())
+	for i, domain := range cfg.CDNDomains {
+		if err := validateCDNDomain(domain); err != nil {
+			return config{}, sdk.InvalidConfig(fieldCDNDomain,
+				fmt.Sprintf("CDN domain entry %d: %s", i+1, err.Error()))
+		}
 	}
 
 	return cfg, nil
+}
+
+// parseCDNDomains splits the textarea value on line breaks, commas,
+// semicolons, whitespace and their full-width Chinese counterparts. Domains
+// are normalized and de-duplicated while keeping the first-seen order.
+func parseCDNDomains(raw string) []string {
+	parts := strings.FieldsFunc(raw, func(r rune) bool {
+		switch r {
+		case '\n', '\r', ',', ';', ' ', '\t', '，', '；', '、':
+			return true
+		}
+		return false
+	})
+
+	seen := make(map[string]struct{}, len(parts))
+	domains := make([]string, 0, len(parts))
+	for _, part := range parts {
+		domain := normalizeDomain(part)
+		if domain == "" {
+			continue
+		}
+		if _, ok := seen[domain]; ok {
+			continue
+		}
+		seen[domain] = struct{}{}
+		domains = append(domains, domain)
+	}
+	return domains
 }
 
 func normalizeDomain(value string) string {
