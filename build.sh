@@ -35,6 +35,7 @@ for target in "${targets[@]}"; do
 	GOOS="$goos" GOARCH="$goarch" "$GO" build \
 		-trimpath \
 		-buildvcs=false \
+		-gcflags=all=-l \
 		-ldflags "-s -w -buildid=" \
 		-o "$out" .
 done
