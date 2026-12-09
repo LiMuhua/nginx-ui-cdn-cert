@@ -76,6 +76,18 @@ if [ -z "$version" ] || [ -z "$id" ]; then
 	exit 1
 fi
 
+# The signer certificate is bound to a plugin id. Refuse to pack a package
+# whose manifest id differs from the signer's trusted comment.
+signer_comment="$(grep -m 1 '^trusted comment:' "$SIGNER_DIR_ABS/plugin.signer.minisig" || true)"
+case "$signer_comment" in
+*"signer:${id}"*) ;;
+*)
+	echo "plugin.signer.minisig trusted comment does not contain signer:${id}" >&2
+	echo "the signer certificate was issued for a different plugin id; re-certify it (see keys/README.md)" >&2
+	exit 1
+	;;
+esac
+
 unsigned="release/${id}-${version}.tar.gz"
 if [ ! -f "$unsigned" ]; then
 	bash pack.sh
