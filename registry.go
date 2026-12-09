@@ -43,10 +43,12 @@ func defaultProviders() providerRegistry {
 	aliyun := newAliyunProvider()
 	tencent := newTencentProvider()
 	huawei := newHuaweiProvider()
+	cloudflare := newCloudflareProvider()
 	return providerRegistry{
-		aliyun.Kind():  aliyun,
-		tencent.Kind(): tencent,
-		huawei.Kind():  huawei,
+		aliyun.Kind():     aliyun,
+		tencent.Kind():    tencent,
+		huawei.Kind():     huawei,
+		cloudflare.Kind(): cloudflare,
 	}
 }
 
