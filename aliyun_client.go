@@ -24,7 +24,7 @@ const (
 	aliyunAPIVersion       = "2018-05-10"
 	aliyunAPITimeout       = 30 * time.Second
 	aliyunMaxResponseBytes = 4 << 20
-	aliyunUserAgent        = "nginx-ui-cdn-cert/2.0.0"
+	aliyunUserAgent        = "nginx-ui-cdn-cert/2.1.0"
 	aliyunTimestampLayout  = "2006-01-02T15:04:05Z"
 	aliyunConnectTimeout   = 10 * time.Second
 	aliyunIdleConnTimeout  = 90 * time.Second

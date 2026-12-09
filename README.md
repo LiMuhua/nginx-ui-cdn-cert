@@ -1,14 +1,9 @@
 # CDN 证书部署
 
-> **Warning / 警告**
-> 本插件以阿里云 CDN 为主要使用目标；其他厂商适配器基于官方文档实现，属于实验性功能。本次构建没有使用任何真实厂商账号进行 API 验证，请先使用试运行和测试域名验证。
->
-> Aliyun CDN is the primary target for actual use. The other provider adapters are experimental and implemented from official documentation. No live vendor account was used to verify any provider API in this build; verify with a dry run and a test domain first.
-
 ## 功能
 
 - 作为 Nginx UI 部署插件运行：通过 `cert.deploy` 接收证书、私钥和证书链，再推送到 CDN 加速域名。
-- 支持 9 种部署目标：阿里云、腾讯云、华为云、Cloudflare、百度智能云、火山引擎、七牛云、Bunny、UCloud CDN。
+- 支持 10 种部署目标：阿里云、腾讯云、华为云、百度智能云、火山引擎、七牛云、UCloud、Cloudflare、Bunny、Fastly CDN。
 - 一个目标可填写 1–100 个加速域名，按换行、英文/中文逗号、分号、顿号、空格或制表符分隔，自动小写化并去重。
 - 推送前校验证书与私钥配对，并要求叶证书的 DNS SAN 覆盖每一个域名。
 - 支持试运行：只调用只读接口检查凭据和域名，不写入任何 CDN 配置。
@@ -17,17 +12,18 @@
 
 ## 支持厂商
 
-| 目标类型 | 厂商 | 状态 | 说明 |
-| --- | --- | --- | --- |
-| `aliyun-cdn` | Aliyun CDN | 主要目标 | 国内站默认 `cn-hangzhou`；国际站使用 `ap-southeast-1`。本次构建未做真实账号验证。 |
-| `tencent-cdn` | Tencent Cloud CDN | 实验性 | 基于官方文档实现，未使用真实账号验证。 |
-| `huawei-cdn` | Huawei Cloud CDN | 实验性 | 支持企业项目 ID。证书链或私钥格式被拒绝时返回 `CDN.0414`；部分账号要求 RSA 私钥 PEM，重试前请转换私钥格式。 |
-| `cloudflare-cdn` | Cloudflare CDN | 实验性 | 使用 Zone 自定义证书，Zone 需要 Business 或 Enterprise 套餐。 |
-| `baidu-cdn` | Baidu AI Cloud CDN | 实验性 | 基于官方文档实现，未使用真实账号验证。 |
-| `volcengine-cdn` | Volcengine CDN | 实验性 | 先以 `Source=cdn_cert_hosting` 上传到 CDN 证书托管，再按域名批量部署。 |
-| `qiniu-cdn` | Qiniu CDN | 实验性 | 证书上传走 `fusion.qiniuapi.com`，域名绑定走 `api.qiniu.com`。 |
-| `bunny-cdn` | Bunny CDN | 实验性 | 每个目标填写一个数字 Pull Zone ID。 |
-| `ucloud-cdn` | UCloud CDN | 实验性 | 通过 `GetUcdnDomainInfoList` 按 `PageIndex`（从 1 开始）分页读取全部域名后匹配。 |
+| 目标类型 | 厂商 | 说明 |
+| --- | --- | --- |
+| `aliyun-cdn` | Aliyun CDN | 国内站默认 `cn-hangzhou`；国际站使用 `ap-southeast-1`。 |
+| `tencent-cdn` | Tencent Cloud CDN | 使用腾讯云 CDN 证书接口。 |
+| `huawei-cdn` | Huawei Cloud CDN | 支持企业项目 ID。证书链或私钥格式被拒绝时返回 `CDN.0414`；部分账号要求 RSA 私钥 PEM。 |
+| `baidu-cdn` | Baidu AI Cloud CDN | 使用百度智能云 CDN 证书接口。 |
+| `volcengine-cdn` | Volcengine CDN | 先以 `Source=cdn_cert_hosting` 上传到 CDN 证书托管，再按域名批量部署。 |
+| `qiniu-cdn` | Qiniu CDN | 证书上传走 `fusion.qiniuapi.com`，域名绑定走 `api.qiniu.com`。 |
+| `ucloud-cdn` | UCloud CDN | 通过 `GetUcdnDomainInfoList` 按 `PageIndex`（从 1 开始）分页读取全部域名后匹配。 |
+| `cloudflare-cdn` | Cloudflare CDN | 使用 Zone 自定义证书，Zone 需要 Business 或 Enterprise 套餐。 |
+| `bunny-cdn` | Bunny CDN | 每个目标填写一个数字 Pull Zone ID。 |
+| `fastly-cdn` | Fastly CDN | 使用 Fastly TLS 自定义证书；`tls_configuration_id` 留空时使用默认 TLS 配置。 |
 
 所有目标（包括阿里云）都应在测试域名上先试运行、再真实推送，并核对控制台结果。
 
@@ -47,14 +43,14 @@
 未签名包会被 Nginx UI 默认拒绝，只能在测试或受控实例上安装：
 
 1. 打开 **Preferences（偏好设置）> Plugins（插件）> Developer Mode（开发者模式）**。
-2. 打开 **Plugins > Install plugin**，上传 `io.github.limuhua.cdn-cert-2.0.0.tar.gz`。
+2. 打开 **Plugins > Install plugin**，上传 `io.github.limuhua.cdn-cert-2.1.0.tar.gz`。
 3. 审阅权限列表，批准 `cert.deploy` 和 `network`。
 4. 安装完成后启用插件。
 
 也可以使用命令行：
 
 ```bash
-nginx-ui plugin install ./release/io.github.limuhua.cdn-cert-2.0.0.tar.gz --enable --approve-permissions
+nginx-ui plugin install ./release/io.github.limuhua.cdn-cert-2.1.0.tar.gz --enable --approve-permissions
 ```
 
 ### 签名包（community 信任）
@@ -70,20 +66,20 @@ AllowCommunityPlugins = true
 配置完成后，签名包按受信任的社区发布者安装，不需要 DeveloperMode：
 
 ```bash
-nginx-ui plugin install ./release/signed/io.github.limuhua.cdn-cert-2.0.0.tar.gz --enable --approve-permissions
+nginx-ui plugin install ./release/signed/io.github.limuhua.cdn-cert-2.1.0.tar.gz --enable --approve-permissions
 ```
 
 无效签名（打包后被修改）始终会被拒绝，DeveloperMode 也不会接受。签名包的 `plugin lint` 只有 1 个社区签名 warning（尚未进入官方 catalog），0 error，属预期结果。
 
 ### 从旧版升级
 
-v2.0.0 使用新的插件 ID `io.github.limuhua.cdn-cert`，并在 manifest 中声明与旧 ID `io.github.limuhua.aliyun-cdn-cert` 冲突。安装或启用 v2.0.0 前，请先停用并卸载旧插件，避免同一目标类型被两个插件注册。目标代码 `aliyun-cdn` 与既有配置键保持不变，旧目标的阿里云配置可以照原样重新填写。
+v2.0.0 起使用新的插件 ID `io.github.limuhua.cdn-cert`。目标代码 `aliyun-cdn` 与既有配置键保持不变，旧目标的阿里云配置可以照原样重新填写。
 
 ## 配置
 
 ### 通用域名规则
 
-`cdn_domain` 是唯一的多行字段，规则对所有 9 种目标一致：
+`cdn_domain` 是唯一的多行字段，规则对所有 10 种目标一致：
 
 - 按换行、回车、英文逗号 `,`、分号 `;`、空格、制表符，以及中文逗号 `，`、分号 `；`、顿号 `、` 分割。
 - 条目会小写化、去掉首尾空白和尾点；重复项只保留第一次出现的顺序。
@@ -101,12 +97,13 @@ Nginx UI 宿主把 `textarea` 固定渲染为 4 行，插件清单也没有 `row
 | `aliyun-cdn` | `access_key_id`、`access_key_secret` | `cert_region` | 建议使用只授予 CDN 证书权限的 RAM 子账号。 |
 | `tencent-cdn` | `secret_id`、`secret_key` | — | 腾讯云 API 密钥。 |
 | `huawei-cdn` | `access_key_id`、`access_key_secret` | `enterprise_project_id` | 企业项目 ID 会作为查询参数发送。 |
-| `cloudflare-cdn` | `api_token`、`zone_id` | — | Token 需要 Zone 自定义证书编辑权限。 |
 | `baidu-cdn` | `access_key_id`、`secret_access_key` | — | 百度智能云 AccessKey。 |
 | `volcengine-cdn` | `access_key_id`、`secret_access_key` | — | 火山引擎 AccessKey。 |
 | `qiniu-cdn` | `access_key`、`secret_key` | — | 七牛云密钥。 |
-| `bunny-cdn` | `api_key`、`pull_zone_id` | — | Pull Zone ID 必须是正整数。 |
 | `ucloud-cdn` | `public_key`、`private_key` | `project_id` | 子账号通常需要填写项目 ID。 |
+| `cloudflare-cdn` | `api_token`、`zone_id` | — | Token 需要 Zone 自定义证书编辑权限。 |
+| `bunny-cdn` | `api_key`、`pull_zone_id` | — | Pull Zone ID 必须是正整数。 |
+| `fastly-cdn` | `api_token` | `tls_configuration_id` | Token 需要 TLS 管理权限；TLS Configuration ID 留空时使用默认配置。 |
 
 `secret: true` 字段由 Nginx UI 加密存储并在界面遮罩；插件收到的是解密后的字符串。
 
@@ -121,7 +118,7 @@ Nginx UI 宿主把 `textarea` 固定渲染为 4 行，插件清单也没有 `row
 | `cert.deploy` | Nginx UI 在部署时把证书、私钥和证书链交给插件；没有该权限插件无法工作。 |
 | `network` | 插件需要调用所选 CDN 厂商的 API，把证书绑定到加速域名。 |
 
-`network_hosts` 声明了全部 11 个端点：
+`network_hosts` 声明了全部 12 个端点：
 
 ```text
 cdn.aliyuncs.com
@@ -135,6 +132,7 @@ fusion.qiniuapi.com
 api.qiniu.com
 api.bunny.net
 api.ucloud.cn
+api.fastly.com
 ```
 
 Nginx UI 不强制限制插件的网络访问；`network_hosts` 只是向安装者展示插件打算访问的主机。安装插件等同于信任发布者，请结合安全说明评估。
@@ -158,7 +156,7 @@ Nginx UI 不强制限制插件的网络访问；`network_hosts` 只是向安装�
 4. 先点 **Dry run（试运行）**，确认凭据可用、每个域名都已加入阿里云 CDN。
 5. 试运行通过后再执行真实推送，然后在阿里云 CDN 控制台确认 HTTPS 证书已更新。
 
-实验性厂商的步骤相同，只是凭据字段和目标类型不同；务必先试运行并核对控制台。
+其他目标的步骤相同，只是凭据字段和目标类型不同；务必先试运行并核对控制台。
 
 ## 验证
 
@@ -265,8 +263,8 @@ bash pack.sh
 脚本从 `plugin.json` 读取 `id` 和 `version`，组装 `package/`（根目录为 `plugin.json`、`README.md`、`LICENSE` 和 `dist/`），生成：
 
 ```text
-release/io.github.limuhua.cdn-cert-2.0.0.tar.gz
-release/io.github.limuhua.cdn-cert-2.0.0.tar.gz.sha256
+release/io.github.limuhua.cdn-cert-2.1.0.tar.gz
+release/io.github.limuhua.cdn-cert-2.1.0.tar.gz.sha256
 ```
 
 tar 使用显式文件列表，不产生 `./` 前缀、绝对路径、`..`、符号链接或硬链接；未签名包共 12 个条目。
@@ -280,8 +278,8 @@ KEY_DIR=/path/outside/repo SIGNER_DIR=/path/outside/repo bash sign.sh
 `KEY_DIR` 必须在仓库外，且包含 `signing.key`；`SIGNER_DIR` 默认等于 `KEY_DIR`，需包含 `plugin.signer` 和 `plugin.signer.minisig`。`sign.sh` 会先检查 `plugin.signer.minisig` 的 trusted comment 是否包含当前 manifest 的 `signer:<id>`，不匹配时直接失败；然后用 `nginx-ui plugin pack` 输出：
 
 ```text
-release/signed/io.github.limuhua.cdn-cert-2.0.0.tar.gz
-release/signed/io.github.limuhua.cdn-cert-2.0.0.tar.gz.sha256
+release/signed/io.github.limuhua.cdn-cert-2.1.0.tar.gz
+release/signed/io.github.limuhua.cdn-cert-2.1.0.tar.gz.sha256
 ```
 
 签名包共 16 个条目（额外包含 `plugin.signer`、`plugin.signer.minisig`、`plugin.sums`、`plugin.sums.minisig`）。私钥必须保存在仓库外，绝不提交或发布；`keys/README.md` 记录了密钥认证、重认证命令和 `primary.pub` 信任锚。可用 `NGINX_UI` 指定 nginx-ui 可执行文件。

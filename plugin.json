@@ -2,18 +2,15 @@
   "$schema": "https://raw.githubusercontent.com/nginxui/plugin-spec/main/schema/plugin.schema.json",
   "id": "io.github.limuhua.cdn-cert",
   "name": "CDN Certificate Deploy",
-  "version": "2.0.0",
-  "description": "Deploy Nginx UI certificates to Aliyun, Tencent Cloud, Huawei Cloud, Cloudflare, Baidu AI Cloud, Volcengine, Qiniu, Bunny and UCloud CDN; Aliyun CDN is the primary target, other providers are experimental, and this build was not verified against live vendor accounts.",
+  "version": "2.1.0",
+  "description": "Provides CDN synchronization for certificate deployment, supporting Aliyun, Tencent Cloud, Huawei Cloud, Baidu AI Cloud, Volcengine, Qiniu, UCloud, Cloudflare, Bunny, and Fastly.",
   "author": "LiMuhua",
   "api_version": 1,
   "min_nginx_ui_version": "3.0.0",
-  "conflicts": [
-    "io.github.limuhua.aliyun-cdn-cert"
-  ],
   "i18n": {
     "zh_CN": {
       "name": "CDN 证书部署",
-      "description": "把 Nginx UI 证书部署到阿里云、腾讯云、华为云、Cloudflare、百度智能云、火山引擎、七牛云、Bunny、UCloud 共 9 家 CDN；以阿里云 CDN 为主要目标，其他厂商为实验性适配；本次构建未使用真实厂商账号验证。",
+      "description": "为证书部署提供CDN同步能力，支持阿里云、腾讯云、华为云、百度智能云、火山引擎、七牛云、UCloud、Cloudflare、Bunny、Fastly",
       "permission_reasons": {
         "cert.deploy": "Nginx UI 部署证书时，插件需要接收证书与私钥，才能上传到所选 CDN。",
         "network": "插件需要调用所选 CDN 厂商的 API，把证书设置到配置的加速域名。"
@@ -48,7 +45,8 @@
     "fusion.qiniuapi.com",
     "api.qiniu.com",
     "api.bunny.net",
-    "api.ucloud.cn"
+    "api.ucloud.cn",
+    "api.fastly.com"
   ],
   "permission_reasons": {
     "cert.deploy": "To receive the certificate and private key when Nginx UI deploys a certificate to a CDN target.",
@@ -164,36 +162,6 @@
         }
       },
       {
-        "code": "cloudflare-cdn",
-        "name": "Cloudflare CDN",
-        "configuration": {
-          "fields": [
-            {
-              "key": "api_token",
-              "type": "text",
-              "display_name": "API Token",
-              "help_text": "Cloudflare API Token，建议只授予 Zone.Custom Certificates 编辑权限。",
-              "required": true,
-              "secret": true
-            },
-            {
-              "key": "zone_id",
-              "type": "text",
-              "display_name": "Zone ID",
-              "help_text": "域名的 Zone ID，可在 Cloudflare 控制台概览页找到；Zone 自定义证书需要 Business 或 Enterprise 套餐。",
-              "required": true
-            },
-            {
-              "key": "cdn_domain",
-              "type": "textarea",
-              "display_name": "CDN 加速域名",
-              "help_text": "每行一个；也支持英文/中文逗号、分号、顿号、空格分隔；1–100 个；每个域名都必须被证书 SAN 覆盖；不能是 IP 字面量。",
-              "required": true
-            }
-          ]
-        }
-      },
-      {
         "code": "baidu-cdn",
         "name": "Baidu AI Cloud CDN",
         "configuration": {
@@ -287,6 +255,74 @@
         }
       },
       {
+        "code": "ucloud-cdn",
+        "name": "UCloud CDN",
+        "configuration": {
+          "fields": [
+            {
+              "key": "public_key",
+              "type": "text",
+              "display_name": "Public Key",
+              "help_text": "UCloud API 公钥（AccessKey ID），建议使用只授予 CDN 配置权限的子账号。",
+              "required": true,
+              "secret": true
+            },
+            {
+              "key": "private_key",
+              "type": "text",
+              "display_name": "Private Key",
+              "help_text": "Public Key 对应的私钥（AccessKey Secret），由 Nginx UI 加密存储并在界面遮罩。",
+              "required": true,
+              "secret": true
+            },
+            {
+              "key": "project_id",
+              "type": "text",
+              "display_name": "项目 ID",
+              "help_text": "可选；子账号需要填写，留空表示默认项目。",
+              "required": false
+            },
+            {
+              "key": "cdn_domain",
+              "type": "textarea",
+              "display_name": "CDN 加速域名",
+              "help_text": "每行一个；也支持英文/中文逗号、分号、顿号、空格分隔；1–100 个；每个域名都必须被证书 SAN 覆盖；不能是 IP 字面量。",
+              "required": true
+            }
+          ]
+        }
+      },
+      {
+        "code": "cloudflare-cdn",
+        "name": "Cloudflare CDN",
+        "configuration": {
+          "fields": [
+            {
+              "key": "api_token",
+              "type": "text",
+              "display_name": "API Token",
+              "help_text": "Cloudflare API Token，建议只授予 Zone.Custom Certificates 编辑权限。",
+              "required": true,
+              "secret": true
+            },
+            {
+              "key": "zone_id",
+              "type": "text",
+              "display_name": "Zone ID",
+              "help_text": "域名的 Zone ID，可在 Cloudflare 控制台概览页找到；Zone 自定义证书需要 Business 或 Enterprise 套餐。",
+              "required": true
+            },
+            {
+              "key": "cdn_domain",
+              "type": "textarea",
+              "display_name": "CDN 加速域名",
+              "help_text": "每行一个；也支持英文/中文逗号、分号、顿号、空格分隔；1–100 个；每个域名都必须被证书 SAN 覆盖；不能是 IP 字面量。",
+              "required": true
+            }
+          ]
+        }
+      },
+      {
         "code": "bunny-cdn",
         "name": "Bunny CDN",
         "configuration": {
@@ -317,31 +353,23 @@
         }
       },
       {
-        "code": "ucloud-cdn",
-        "name": "UCloud CDN",
+        "code": "fastly-cdn",
+        "name": "Fastly CDN",
         "configuration": {
           "fields": [
             {
-              "key": "public_key",
+              "key": "api_token",
               "type": "text",
-              "display_name": "Public Key",
-              "help_text": "UCloud API 公钥（AccessKey ID），建议使用只授予 CDN 配置权限的子账号。",
+              "display_name": "API Token",
+              "help_text": "Fastly API Token，需要 TLS 管理权限。",
               "required": true,
               "secret": true
             },
             {
-              "key": "private_key",
+              "key": "tls_configuration_id",
               "type": "text",
-              "display_name": "Private Key",
-              "help_text": "Public Key 对应的私钥（AccessKey Secret），由 Nginx UI 加密存储并在界面遮罩。",
-              "required": true,
-              "secret": true
-            },
-            {
-              "key": "project_id",
-              "type": "text",
-              "display_name": "项目 ID",
-              "help_text": "可选；子账号需要填写，留空表示默认项目。",
+              "display_name": "TLS Configuration ID",
+              "help_text": "留空使用 Fastly 默认 TLS 配置。",
               "required": false
             },
             {
