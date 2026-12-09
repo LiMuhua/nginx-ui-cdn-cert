@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/tls"
 	"crypto/x509"
 	"errors"
 	"fmt"
@@ -11,76 +12,18 @@ import (
 )
 
 const (
-	targetKind = "aliyun-cdn"
-
 	fieldAccessKeyID     = "access_key_id"
 	fieldAccessKeySecret = "access_key_secret"
 	fieldCDNDomain       = "cdn_domain"
-	fieldCertRegion      = "cert_region"
-
-	regionDefault         = "cn-hangzhou"
-	regionInternational   = "ap-southeast-1"
-	endpointDomestic      = "cdn.aliyuncs.com"
-	endpointInternational = "cdn.ap-southeast-1.aliyuncs.com"
 
 	maxCDNDomains = 100
 )
 
-type config struct {
-	AccessKeyID     string
-	AccessKeySecret string
-	CDNDomains      []string
-	CertRegion      string
-}
-
-// parseConfig reads the target form values, applies defaults and rejects bad
-// input with sdk.InvalidConfig naming the offending field.
-func parseConfig(values map[string]string) (config, error) {
-	cfg := config{
-		AccessKeyID:     strings.TrimSpace(values[fieldAccessKeyID]),
-		AccessKeySecret: strings.TrimSpace(values[fieldAccessKeySecret]),
-		CDNDomains:      parseCDNDomains(values[fieldCDNDomain]),
-		CertRegion:      strings.TrimSpace(values[fieldCertRegion]),
-	}
-
-	if cfg.AccessKeyID == "" {
-		return config{}, sdk.InvalidConfig(fieldAccessKeyID, "AccessKey ID is required")
-	}
-	if cfg.AccessKeySecret == "" {
-		return config{}, sdk.InvalidConfig(fieldAccessKeySecret, "AccessKey Secret is required")
-	}
-	if len(cfg.CDNDomains) == 0 {
-		return config{}, sdk.InvalidConfig(fieldCDNDomain, "at least one CDN domain is required")
-	}
-	if len(cfg.CDNDomains) > maxCDNDomains {
-		return config{}, sdk.InvalidConfig(fieldCDNDomain,
-			fmt.Sprintf("at most %d CDN domains are allowed", maxCDNDomains))
-	}
-
-	if cfg.CertRegion == "" {
-		cfg.CertRegion = regionDefault
-	}
-	switch cfg.CertRegion {
-	case regionDefault, regionInternational:
-	default:
-		return config{}, sdk.InvalidConfig(fieldCertRegion,
-			"Certificate region must be empty, cn-hangzhou or ap-southeast-1")
-	}
-
-	for i, domain := range cfg.CDNDomains {
-		if err := validateCDNDomain(domain); err != nil {
-			return config{}, sdk.InvalidConfig(fieldCDNDomain,
-				fmt.Sprintf("CDN domain entry %d: %s", i+1, err.Error()))
-		}
-	}
-
-	return cfg, nil
-}
-
-// parseCDNDomains splits the textarea value on line breaks, commas,
-// semicolons, whitespace and their full-width Chinese counterparts. Domains
-// are normalized and de-duplicated while keeping the first-seen order.
-func parseCDNDomains(raw string) []string {
+// parseCDNDomains splits a target's line breaks, English/Chinese commas,
+// semicolons, ideographic commas, spaces and tabs. Domains are normalized,
+// de-duplicated in first-seen order, and validated as a 1-100 entry hostname
+// list. Errors name the entry and total but never echo the value.
+func parseCDNDomains(raw string) ([]string, error) {
 	parts := strings.FieldsFunc(raw, func(r rune) bool {
 		switch r {
 		case '\n', '\r', ',', ';', ' ', '\t', '，', '；', '、':
@@ -102,7 +45,21 @@ func parseCDNDomains(raw string) []string {
 		seen[domain] = struct{}{}
 		domains = append(domains, domain)
 	}
-	return domains
+
+	if len(domains) == 0 {
+		return nil, sdk.InvalidConfig(fieldCDNDomain, "at least one CDN domain is required")
+	}
+	if len(domains) > maxCDNDomains {
+		return nil, sdk.InvalidConfig(fieldCDNDomain,
+			fmt.Sprintf("at most %d CDN domains are allowed", maxCDNDomains))
+	}
+	for i, domain := range domains {
+		if err := validateCDNDomain(domain); err != nil {
+			return nil, sdk.InvalidConfig(fieldCDNDomain,
+				fmt.Sprintf("CDN domain entry %d of %d: %s", i+1, len(domains), err.Error()))
+		}
+	}
+	return domains, nil
 }
 
 func normalizeDomain(value string) string {
@@ -118,7 +75,7 @@ func validateCDNDomain(domain string) error {
 		return errors.New("CDN domain is required")
 	}
 	if net.ParseIP(domain) != nil {
-		return errors.New("CDN domain must be a hostname, not an IP address; Aliyun CDN accelerated domains are hostnames")
+		return errors.New("CDN domain must be a hostname, not an IP address; CDN accelerated domains are hostnames")
 	}
 	if len(domain) > 253 {
 		return errors.New("CDN domain is longer than 253 characters")
@@ -149,16 +106,52 @@ func validateCDNDomain(domain string) error {
 	return nil
 }
 
-func endpointForRegion(region string) string {
-	if region == regionInternational {
-		return endpointInternational
+// validateCertificate proves that the certificate and private key form a pair,
+// parses the leaf, and checks that it covers every target domain. This runs
+// before any provider network call.
+func validateCertificate(cert sdk.DeployCertificate, domains []string) (*x509.Certificate, error) {
+	if strings.TrimSpace(cert.CertificatePEM) == "" {
+		return nil, sdk.InvalidParams("certificate_pem is empty")
 	}
-	return endpointDomestic
+	if strings.TrimSpace(cert.PrivateKeyPEM) == "" {
+		return nil, sdk.InvalidParams("private_key_pem is empty")
+	}
+
+	pair, err := tls.X509KeyPair([]byte(cert.CertificatePEM), []byte(cert.PrivateKeyPEM))
+	if err != nil {
+		return nil, sdk.InvalidParams("certificate_pem and private_key_pem are not a valid certificate and private key pair")
+	}
+	if len(pair.Certificate) == 0 {
+		return nil, sdk.InvalidParams("certificate_pem does not contain a certificate")
+	}
+
+	leaf, err := x509.ParseCertificate(pair.Certificate[0])
+	if err != nil {
+		return nil, sdk.InvalidParams("certificate_pem is not a valid X.509 certificate")
+	}
+	for i, domain := range domains {
+		if !certificateCoversDomain(leaf, domain) {
+			return nil, sdk.InvalidConfig(fieldCDNDomain,
+				fmt.Sprintf("The certificate does not cover CDN domain entry %d of %d. Add the exact hostname or a matching single-level wildcard to the certificate",
+					i+1, len(domains)))
+		}
+	}
+	return leaf, nil
+}
+
+// fullChainPEM returns the leaf followed by the intermediates and ends with a
+// newline, which is what CDN providers expect in a chain field.
+func fullChainPEM(cert sdk.DeployCertificate) string {
+	chain := sdk.FullChainPEM(cert)
+	if chain != "" && !strings.HasSuffix(chain, "\n") {
+		chain += "\n"
+	}
+	return chain
 }
 
 // certificateCoversDomain matches the target against the leaf's DNS SANs:
-// exact names and single-label wildcards. The CDN target only accepts
-// hostnames, so IP SANs are not considered.
+// exact names and single-label wildcards. CDN targets only accept hostnames,
+// so IP SANs are not considered.
 func certificateCoversDomain(cert *x509.Certificate, domain string) bool {
 	if cert == nil {
 		return false

@@ -4,15 +4,9 @@ import (
 	"context"
 	"crypto/x509"
 	"fmt"
-	"net/http"
-	"net/http/httptest"
 	"strings"
-	"sync/atomic"
 	"testing"
 
-	cdn "github.com/alibabacloud-go/cdn-20180510/v10/client"
-	openapiutil "github.com/alibabacloud-go/darabonba-openapi/v2/utils"
-	"github.com/alibabacloud-go/tea/tea"
 	"github.com/nginxui/plugin-sdk-go/protocol"
 )
 
@@ -284,7 +278,8 @@ func TestParseConfigRejectsBadFields(t *testing.T) {
 }
 
 func TestValidateChecksConfigWithoutNetwork(t *testing.T) {
-	handler := &deployHandler{}
+	fake := &fakeCDN{}
+	handler := handlerWith(fake)
 	if err := handler.Validate(context.Background(), targetKind, validConfigValues()); err != nil {
 		t.Fatalf("Validate returned %v", err)
 	}
@@ -294,6 +289,10 @@ func TestValidateChecksConfigWithoutNetwork(t *testing.T) {
 
 	err = handler.Validate(context.Background(), "some-other-kind", validConfigValues())
 	assertRPCErrorCode(t, err, protocol.CodeInvalidParams)
+
+	if len(fake.calls) != 0 {
+		t.Fatalf("Validate contacted the provider %d times", len(fake.calls))
+	}
 }
 
 func TestEndpointForRegion(t *testing.T) {
@@ -308,88 +307,21 @@ func TestEndpointForRegion(t *testing.T) {
 	}
 }
 
-func TestNewCDNClientConfig(t *testing.T) {
-	cases := []struct {
-		region       string
-		wantEndpoint string
-	}{
-		{regionDefault, endpointDomestic},
-		{regionInternational, endpointInternational},
-		{"", endpointDomestic},
-	}
-
-	for i, tc := range cases {
-		api, err := newCDNClient(config{
-			AccessKeyID:     "test-id",
-			AccessKeySecret: "test-secret",
-			CertRegion:      tc.region,
-		})
-		if err != nil {
-			t.Fatalf("case %d: newCDNClient returned %v", i, err)
-		}
-		adapter, ok := api.(cdnClient)
-		if !ok {
-			t.Fatalf("case %d: newCDNClient returned %T, want cdnClient", i, api)
-		}
-		client := adapter.client
-		if client == nil {
-			t.Fatalf("case %d: newCDNClient returned a nil client", i)
-		}
-		if client.Credential == nil {
-			t.Fatalf("case %d: client credential is nil", i)
-		}
-		if got := tea.StringValue(client.Endpoint); got != tc.wantEndpoint {
-			t.Fatalf("case %d: endpoint was not the expected value", i)
-		}
-		if got := tea.IntValue(client.ConnectTimeout); got != 10000 {
-			t.Fatalf("case %d: ConnectTimeout = %d, want 10000", i, got)
-		}
-		if got := tea.IntValue(client.ReadTimeout); got != 30000 {
-			t.Fatalf("case %d: ReadTimeout = %d, want 30000", i, got)
-		}
-	}
-}
-
-func TestCDNClientAdapterHonorsCanceledContext(t *testing.T) {
-	var requests int32
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		atomic.AddInt32(&requests, 1)
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte(`{"RequestId":"unexpected"}`))
-	}))
-	defer server.Close()
-
-	raw, err := cdn.NewClient(&openapiutil.Config{
-		AccessKeyId:     tea.String("test-id"),
-		AccessKeySecret: tea.String("test-secret"),
-		Endpoint:        tea.String(strings.TrimPrefix(server.URL, "http://")),
-		Protocol:        tea.String("HTTP"),
-	})
-	if err != nil {
-		t.Fatalf("cdn.NewClient returned %v", err)
-	}
-	adapter := cdnClient{client: raw}
+func TestAliyunClientHonorsCanceledContext(t *testing.T) {
+	fake := &fakeCDN{}
+	client := newAliyunClient("test-id", "test-secret", regionDefault, fake)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	if _, err := adapter.DescribeCdnDomainDetail(ctx, &cdn.DescribeCdnDomainDetailRequest{
-		DomainName: tea.String("cdn.example.com"),
-	}); err == nil {
-		t.Fatalf("DescribeCdnDomainDetail returned no error for a canceled context")
+	if _, err := client.describeCdnDomainDetail(ctx, "cdn.example.com"); err == nil {
+		t.Fatalf("describeCdnDomainDetail returned no error for a canceled context")
 	}
-	if _, err := adapter.SetCdnDomainSSLCertificate(ctx, &cdn.SetCdnDomainSSLCertificateRequest{
-		DomainName:  tea.String("cdn.example.com"),
-		CertType:    tea.String("upload"),
-		SSLProtocol: tea.String("on"),
-		SSLPub:      tea.String("certificate"),
-		SSLPri:      tea.String("private-key"),
-	}); err == nil {
-		t.Fatalf("SetCdnDomainSSLCertificate returned no error for a canceled context")
+	if _, err := client.setCdnDomainSSLCertificate(ctx, "cdn.example.com", "certificate", "private-key"); err == nil {
+		t.Fatalf("setCdnDomainSSLCertificate returned no error for a canceled context")
 	}
-	if got := atomic.LoadInt32(&requests); got != 0 {
-		t.Fatalf("the test server received %d requests for a canceled context", got)
+	if len(fake.calls) != 0 {
+		t.Fatalf("the fake transport received %d requests for a canceled context", len(fake.calls))
 	}
 }
 

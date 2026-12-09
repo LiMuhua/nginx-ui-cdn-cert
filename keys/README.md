@@ -4,7 +4,7 @@
 
 ## 文件用途
 
-- `primary.pub`：社区插件主密钥的**公开发布者密钥**，可以提交、分发或写入 catalog 的 `author_public_key`。由 `nginx-ui plugin key init --id io.github.limuhua.aliyun-cdn-cert` 在仓库外生成。
+- `primary.pub`：社区插件主密钥的**公开发布者密钥**，可以提交、分发或写入 catalog 的 `author_public_key`。由 `nginx-ui plugin key init --id io.github.limuhua.cdn-cert` 在仓库外生成；现有密钥材料不随插件改名而变化。
 - `primary.key`：主私钥，只做离线备份或放进密码管理器，**绝不提交**到仓库、CI 或聊天记录。
 - `signing.key`：实际签包用的私钥，放在仓库外的 `KEY_DIR`，**绝不提交**。
 - `plugin.signer`、`plugin.signer.minisig`：主密钥认证 `signing.key` 的证书文件，放在仓库外的 `SIGNER_DIR`（默认等于 `KEY_DIR`），由 `sign.sh` 的 `--signer` 参数读取。`KEY_DIR` 只要求 `signing.key`。
@@ -41,7 +41,7 @@
 KEY_DIR=/path/outside/repo bash sign.sh
 ```
 
-`KEY_DIR` 必须在仓库外（脚本会解析 symlink 后比较，仓库内路径直接拒绝）。输出为 `release/signed/io.github.limuhua.aliyun-cdn-cert-<version>.tar.gz` 和同名 `.sha256`，basename 与 manifest 一致。签名包会包含 `plugin.signer`、`plugin.signer.minisig`、`plugin.sums`、`plugin.sums.minisig`。签名包 `plugin lint` 只有 1 个社区签名 warning（尚未进入官方 catalog），0 error；不会再有 package-file-name warning。
+`KEY_DIR` 必须在仓库外（脚本会解析 symlink 后比较，仓库内路径直接拒绝）。输出为 `release/signed/io.github.limuhua.cdn-cert-<version>.tar.gz` 和同名 `.sha256`，basename 与 manifest 一致。签名包会包含 `plugin.signer`、`plugin.signer.minisig`、`plugin.sums`、`plugin.sums.minisig`。签名包 `plugin lint` 只有 1 个社区签名 warning（尚未进入官方 catalog），0 error；不会再有 package-file-name warning。
 
 ## 安全要求
 
