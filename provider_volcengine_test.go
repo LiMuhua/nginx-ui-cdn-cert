@@ -1,11 +1,14 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -88,9 +91,9 @@ func TestVolcengineSignatureV4MatchesFixedVector(t *testing.T) {
 		t.Fatalf("canonical request mismatch\n got: %q\nwant: %q", got, wantCanonical)
 	}
 
-	const wantSignature = "bb20830ef7c9d6fcf00b5ba7438e0bc957b6335640d6774d3d395df161d645d6"
+	const wantSignature = "c57c03b8116bee458086890a8d4cca9e40da0e7e6e77f757b422b902242b8d8a"
 	want := "HMAC-SHA256 Credential=" + volcengineTestAccessKeyID +
-		"/20260102/cn-north-1/cdn/request, SignedHeaders=content-type;host;x-content-sha256;x-date, Signature=" +
+		"/20260102/cn-north-1/CDN/request, SignedHeaders=content-type;host;x-content-sha256;x-date, Signature=" +
 		wantSignature
 	if got := volcengineAuthorization(volcengineTestAccessKeyID, volcengineTestSecretAccessKey, xDate, date, query, payload); got != want {
 		t.Fatalf("authorization mismatch\n got: %s\nwant: %s", got, want)
@@ -337,6 +340,38 @@ func TestVolcengineDuplicateWithoutIDIsInternal(t *testing.T) {
 	)
 }
 
+// TestVolcengineDuplicateWithoutIDKeepsRequestIDInLog proves the sentinel
+// wraps the API error, so the redacted warn line still carries the request id.
+func TestVolcengineDuplicateWithoutIDKeepsRequestIDInLog(t *testing.T) {
+	cert := makeTestCertificate(t, []string{"cdn.example.com"})
+	values := volcengineValues()
+	fake := &fakeJSONCDN{responses: []*http.Response{
+		volcengineResponse("req-dup-wrap", nil, volcengineDuplicateCert,
+			"remote-marker: duplicate certificate for cdn.example.com"),
+	}}
+	handler := handlerForProvider(&volcengineProvider{newDoer: func() httpDoer { return fake }})
+
+	var logs bytes.Buffer
+	sdk.Logger.SetOutput(&logs)
+	defer sdk.Logger.SetOutput(os.Stderr)
+
+	_, err := handler.Push(context.Background(), deployRequestForKind(volcengineTargetKind, values, cert, false))
+	rpcErr := assertRPCErrorCode(t, err, protocol.CodeInternalError)
+	if !strings.Contains(logs.String(), "request_id=req-dup-wrap") {
+		t.Fatalf("redacted log does not carry the API request id")
+	}
+	if strings.Contains(logs.String(), "cdn.example.com") || strings.Contains(logs.String(), "remote-marker") {
+		t.Fatalf("redacted log leaked a domain or remote message")
+	}
+	if strings.Contains(rpcErr.Message, "req-dup-wrap") || strings.Contains(rpcErr.Message, "cdn.example.com") {
+		t.Fatalf("internal error leaked the request id or the domain")
+	}
+	assertNoSecrets(t, rpcErr.Message,
+		volcengineTestAccessKeyID, volcengineTestSecretAccessKey, values[fieldCDNDomain],
+		"cdn.example.com", cert.keyPEM, cert.certPEM, cert.chainPEM,
+	)
+}
+
 func TestVolcengineDuplicateCertIDExtraction(t *testing.T) {
 	cases := map[string]string{
 		"certificate cert-abc123 already exists":       "cert-abc123",
@@ -496,6 +531,29 @@ func TestVolcengineAddCertificateFailureSkipsDeploy(t *testing.T) {
 		values[fieldCDNDomain], cert.keyPEM, cert.certPEM, cert.chainPEM)
 }
 
+// TestVolcengineAddCertificateDomainErrorIsNotAnnotated checks that an
+// upload rejection before the batch loop is not reported as domain entry 1.
+func TestVolcengineAddCertificateDomainErrorIsNotAnnotated(t *testing.T) {
+	cert := makeTestCertificate(t, []string{"cdn.example.com"})
+	values := volcengineValues()
+	fake := &fakeJSONCDN{responses: []*http.Response{
+		volcengineResponse("req-add", nil, "InvalidParameter.Domain.NotFound",
+			"remote-marker with testsecret and cdn.example.com"),
+	}}
+	handler := handlerForProvider(&volcengineProvider{newDoer: func() httpDoer { return fake }})
+
+	_, err := handler.Push(context.Background(), deployRequestForKind(volcengineTargetKind, values, cert, false))
+	assertInvalidConfigError(t, err, fieldCDNDomain)
+	if strings.Contains(err.Error(), "entry ") {
+		t.Fatalf("AddCertificate failure was annotated as a domain entry")
+	}
+	if len(fake.calls) != 1 {
+		t.Fatalf("API calls = %d, want 1 and no deploy after a failed upload", len(fake.calls))
+	}
+	assertNoSecrets(t, err.Error(), volcengineTestAccessKeyID, volcengineTestSecretAccessKey,
+		values[fieldCDNDomain], "cdn.example.com", cert.keyPEM, cert.certPEM, cert.chainPEM)
+}
+
 func TestVolcengineBatchDeployFailureIsEntryFailure(t *testing.T) {
 	cert := makeTestCertificate(t, []string{"a.example.com", "b.example.com", "c.example.com"})
 	values := volcengineValues()
@@ -520,6 +578,87 @@ func TestVolcengineBatchDeployFailureIsEntryFailure(t *testing.T) {
 	}
 	assertNoSecrets(t, err.Error(), "a.example.com", "b.example.com", "c.example.com",
 		volcengineTestAccessKeyID, volcengineTestSecretAccessKey, cert.keyPEM, cert.certPEM, cert.chainPEM)
+}
+
+// TestVolcengineSecondBatchFailureMapsEntryOffset checks that a failure inside
+// the second 50-domain chunk is reported with the absolute domain-list entry,
+// not the index inside the chunk.
+func TestVolcengineSecondBatchFailureMapsEntryOffset(t *testing.T) {
+	const count = 60
+	names := make([]string, 0, count)
+	for i := 0; i < count; i++ {
+		names = append(names, fmt.Sprintf("d%d.example.com", i))
+	}
+	cert := makeTestCertificate(t, names)
+	values := volcengineValues()
+	values[fieldCDNDomain] = strings.Join(names, ",")
+	fake := &fakeJSONCDN{responses: []*http.Response{
+		volcengineResponse("req-add", map[string]any{"CertId": "cert-chunk"}, "", ""),
+		volcengineBatchResponse("req-batch-1"),
+		volcengineBatchResponse("req-batch-2",
+			volcengineFailedDeploy("d54.example.com", "failed", "remote-marker with testsecret and d54.example.com")),
+	}}
+	handler := handlerForProvider(&volcengineProvider{newDoer: func() httpDoer { return fake }})
+
+	_, err := handler.Push(context.Background(), deployRequestForKind(volcengineTargetKind, values, cert, false))
+	assertInvalidConfigError(t, err, fieldCDNDomain)
+	// d54 is index 4 of the second chunk, which starts at entry 51.
+	if !strings.Contains(err.Error(), "entry 55 of 60") {
+		t.Fatalf("error does not map the second-chunk failure to entry 55 of 60")
+	}
+	if len(fake.calls) != 3 {
+		t.Fatalf("API calls = %d, want 3", len(fake.calls))
+	}
+	if strings.Contains(err.Error(), "entry 5 of 60") || strings.Contains(err.Error(), "d54.example.com") {
+		t.Fatalf("error used the in-chunk index or leaked the domain")
+	}
+	assertNoSecrets(t, err.Error(), "d0.example.com", "d54.example.com", "d59.example.com",
+		volcengineTestAccessKeyID, volcengineTestSecretAccessKey, cert.keyPEM, cert.certPEM, cert.chainPEM)
+}
+
+func TestVolcengineMalformedAddCertificateResponseIsInternal(t *testing.T) {
+	cert := makeTestCertificate(t, []string{"cdn.example.com"})
+	values := volcengineValues()
+	fake := &fakeJSONCDN{responses: []*http.Response{{
+		StatusCode: http.StatusOK,
+		Status:     "200 OK",
+		Header:     http.Header{"Content-Type": []string{"application/json"}},
+		Body:       io.NopCloser(strings.NewReader(`{"ResponseMetadata":`)),
+	}}}
+	handler := handlerForProvider(&volcengineProvider{newDoer: func() httpDoer { return fake }})
+
+	_, err := handler.Push(context.Background(), deployRequestForKind(volcengineTargetKind, values, cert, false))
+	rpcErr := assertRPCErrorCode(t, err, protocol.CodeInternalError)
+	if len(fake.calls) != 1 {
+		t.Fatalf("API calls = %d, want 1 and no deploy of an unreadable upload", len(fake.calls))
+	}
+	if strings.Contains(rpcErr.Message, "cdn.example.com") || strings.Contains(rpcErr.Message, "remote-marker") {
+		t.Fatalf("internal error leaked a domain or remote text")
+	}
+	assertNoSecrets(t, rpcErr.Message,
+		volcengineTestAccessKeyID, volcengineTestSecretAccessKey, values[fieldCDNDomain],
+		"cdn.example.com", cert.keyPEM, cert.certPEM, cert.chainPEM,
+	)
+}
+
+func TestVolcengineOversizedResponseIsInternal(t *testing.T) {
+	cert := makeTestCertificate(t, []string{"cdn.example.com"})
+	values := volcengineValues()
+	body := strings.Repeat("x", providerMaxResponseBytes+1)
+	fake := &fakeJSONCDN{responses: []*http.Response{{
+		StatusCode: http.StatusOK,
+		Status:     "200 OK",
+		Header:     http.Header{"Content-Type": []string{"application/json"}},
+		Body:       io.NopCloser(strings.NewReader(body)),
+	}}}
+	handler := handlerForProvider(&volcengineProvider{newDoer: func() httpDoer { return fake }})
+
+	_, err := handler.Push(context.Background(), deployRequestForKind(volcengineTargetKind, values, cert, false))
+	rpcErr := assertRPCErrorCode(t, err, protocol.CodeInternalError)
+	assertNoSecrets(t, rpcErr.Message,
+		volcengineTestAccessKeyID, volcengineTestSecretAccessKey, values[fieldCDNDomain],
+		"cdn.example.com", cert.keyPEM, cert.certPEM, cert.chainPEM,
+	)
 }
 
 func TestVolcengineTransportErrorIsInternalAndRedacted(t *testing.T) {

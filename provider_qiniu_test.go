@@ -1,10 +1,12 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
+	"os"
 	"strings"
 	"testing"
 
@@ -46,15 +48,32 @@ func qiniuSuccessResponse(requestID string) *http.Response {
 	return qiniuJSONResponse(http.StatusOK, requestID, map[string]any{})
 }
 
-func qiniuErrorResponse(status int, requestID, errorText, errorCode string) *http.Response {
+// qiniuErrorResponse builds the real error envelope: a numeric "code" plus a
+// Chinese or English "error" message. "error_code" is normally empty.
+func qiniuErrorResponse(status int, requestID, errorText string, code any) *http.Response {
 	body := map[string]any{}
 	if errorText != "" {
 		body["error"] = errorText
 	}
-	if errorCode != "" {
-		body["error_code"] = errorCode
+	switch value := code.(type) {
+	case nil:
+	case string:
+		if value != "" {
+			body["code"] = value
+		}
+	case int:
+		body["code"] = value
 	}
 	return qiniuJSONResponse(status, requestID, body)
+}
+
+// qiniuLegacyErrorCodeResponse keeps the rarely used string error_code field
+// for the fallback path.
+func qiniuLegacyErrorCodeResponse(status int, requestID, errorText, errorCode string) *http.Response {
+	return qiniuJSONResponse(status, requestID, map[string]any{
+		"error":      errorText,
+		"error_code": errorCode,
+	})
 }
 
 // TestQiniuQBoxSignatureMatchesFixedVector pins the upload signature to the
@@ -209,7 +228,7 @@ func TestQiniuDryRunGetsDomain(t *testing.T) {
 	values := qiniuValues()
 	fake := &fakeJSONCDN{responses: []*http.Response{
 		qiniuJSONResponse(http.StatusOK, "req-dry", map[string]any{
-			"domain":   "cdn.example.com",
+			"name":     "cdn.example.com",
 			"protocol": "https",
 		}),
 	}}
@@ -308,23 +327,31 @@ func TestQiniuBindFailureStopsWithoutLaterDomains(t *testing.T) {
 		name      string
 		status    int
 		errorText string
+		code      any
+		wantCode  int
 		wantField string
 		annotated bool
 	}{
-		{name: "secret key signature", status: http.StatusUnauthorized, errorText: "signature mismatch", wantField: fieldQiniuSecretKey},
-		{name: "domain", status: http.StatusNotFound, errorText: "no such domain", wantField: fieldCDNDomain, annotated: true},
+		{name: "secret key signature", status: http.StatusUnauthorized, errorText: "签名不匹配", wantCode: protocol.CodeInvalidConfig, wantField: fieldQiniuSecretKey},
+		{name: "domain text", status: http.StatusNotFound, errorText: "no such domain", wantCode: protocol.CodeInvalidConfig, wantField: fieldCDNDomain, annotated: true},
+		{name: "domain numeric code", status: http.StatusNotFound, code: 404001, wantCode: protocol.CodeInvalidConfig, wantField: fieldCDNDomain, annotated: true},
+		{name: "certificate numeric code", status: http.StatusBadRequest, code: 400324, wantCode: protocol.CodeInvalidParams},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			fake := &fakeJSONCDN{responses: []*http.Response{
 				qiniuUploadResponse("req-upload", "cert-1"),
 				qiniuSuccessResponse("req-bind-a"),
-				qiniuErrorResponse(tc.status, "req-bind-b", tc.errorText, ""),
+				qiniuErrorResponse(tc.status, "req-bind-b", tc.errorText, tc.code),
 			}}
 			handler := handlerForProvider(&qiniuProvider{newDoer: func() httpDoer { return fake }})
 
 			_, err := handler.Push(context.Background(), deployRequestForKind(qiniuTargetKind, values, cert, false))
-			assertInvalidConfigError(t, err, tc.wantField)
+			if tc.wantCode == protocol.CodeInvalidConfig {
+				assertInvalidConfigError(t, err, tc.wantField)
+			} else {
+				assertRPCErrorCode(t, err, tc.wantCode)
+			}
 			if strings.Contains(err.Error(), "entry ") != tc.annotated {
 				t.Fatalf("domain entry annotation = %t, want %t", !tc.annotated, tc.annotated)
 			}
@@ -348,29 +375,43 @@ func TestQiniuMapsErrors(t *testing.T) {
 		name      string
 		status    int
 		errorText string
-		errorCode string
+		code      any
+		legacy    bool
+		empty     bool
 		wantCode  int
 		wantField string
-		annotated bool
 	}{
 		{name: "bad token", status: http.StatusUnauthorized, errorText: "bad token", wantCode: protocol.CodeInvalidConfig, wantField: fieldQiniuAccessKey},
-		{name: "signature mismatch", status: http.StatusBadRequest, errorText: "signature mismatch", wantCode: protocol.CodeInvalidConfig, wantField: fieldQiniuSecretKey},
-		{name: "domain error code", status: http.StatusBadRequest, errorCode: "NoSuchDomain", wantCode: protocol.CodeInvalidConfig, wantField: fieldCDNDomain, annotated: true},
-		{name: "invalid certificate", status: http.StatusBadRequest, errorText: "invalid certificate", wantCode: protocol.CodeInvalidParams},
-		{name: "unauthorized without body", status: http.StatusUnauthorized, wantCode: protocol.CodeInvalidConfig, wantField: fieldQiniuAccessKey},
-		{name: "server error", status: http.StatusInternalServerError, wantCode: protocol.CodeInternalError},
+		{name: "signature code 401001", status: http.StatusUnauthorized, code: 401001, wantCode: protocol.CodeInvalidConfig, wantField: fieldQiniuSecretKey},
+		{name: "access code 401002", status: http.StatusUnauthorized, code: 401002, wantCode: protocol.CodeInvalidConfig, wantField: fieldQiniuAccessKey},
+		{name: "chinese signature", status: http.StatusBadRequest, errorText: "签名不匹配", wantCode: protocol.CodeInvalidConfig, wantField: fieldQiniuSecretKey},
+		{name: "chinese private key", status: http.StatusBadRequest, errorText: "私钥不匹配", wantCode: protocol.CodeInvalidParams},
+		{name: "chinese certificate", status: http.StatusBadRequest, errorText: "证书链无效", wantCode: protocol.CodeInvalidParams},
+		{name: "chinese domain", status: http.StatusBadRequest, errorText: "域名不存在", wantCode: protocol.CodeInvalidConfig, wantField: fieldCDNDomain},
+		{name: "numeric certificate 400324", status: http.StatusBadRequest, code: 400324, wantCode: protocol.CodeInvalidParams},
+		{name: "numeric certificate 400401", status: http.StatusBadRequest, code: 400401, wantCode: protocol.CodeInvalidParams},
+		{name: "numeric domain 404001", status: http.StatusNotFound, code: 404001, wantCode: protocol.CodeInvalidConfig, wantField: fieldCDNDomain},
+		{name: "numeric domain 400095", status: http.StatusBadRequest, code: 400095, wantCode: protocol.CodeInvalidConfig, wantField: fieldCDNDomain},
+		{name: "numeric domain 400412", status: http.StatusBadRequest, code: 400412, wantCode: protocol.CodeInvalidConfig, wantField: fieldCDNDomain},
+		{name: "legacy error_code domain", status: http.StatusBadRequest, legacy: true, errorText: "domain not found", code: "NoSuchDomain", wantCode: protocol.CodeInvalidConfig, wantField: fieldCDNDomain},
+		{name: "unauthorized without body", status: http.StatusUnauthorized, empty: true, wantCode: protocol.CodeInvalidConfig, wantField: fieldQiniuAccessKey},
+		{name: "server error", status: http.StatusInternalServerError, empty: true, wantCode: protocol.CodeInternalError},
 		{name: "unknown client", status: http.StatusUnprocessableEntity, errorText: "weird remote text", wantCode: protocol.CodeInternalError},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			fake := &fakeJSONCDN{responses: []*http.Response{
-				qiniuUploadResponse("req-upload", "cert-1"),
-			}}
-			if tc.status == http.StatusInternalServerError && tc.errorText == "" {
+			// The first request is the certificate upload: these cases
+			// exercise an upload failure, which has no domain-loop entry.
+			fake := &fakeJSONCDN{}
+			switch {
+			case tc.empty:
 				fake.responses = append(fake.responses, emptyResponse(tc.status))
-			} else {
+			case tc.legacy:
 				fake.responses = append(fake.responses,
-					qiniuErrorResponse(tc.status, "req-error", tc.errorText, tc.errorCode))
+					qiniuLegacyErrorCodeResponse(tc.status, "req-error", tc.errorText, tc.code.(string)))
+			default:
+				fake.responses = append(fake.responses,
+					qiniuErrorResponse(tc.status, "req-error", tc.errorText, tc.code))
 			}
 			handler := handlerForProvider(&qiniuProvider{newDoer: func() httpDoer { return fake }})
 			_, err := handler.Push(context.Background(), deployRequestForKind(qiniuTargetKind, values, cert, false))
@@ -379,8 +420,10 @@ func TestQiniuMapsErrors(t *testing.T) {
 			} else {
 				assertRPCErrorCode(t, err, tc.wantCode)
 			}
-			if strings.Contains(err.Error(), "entry ") != tc.annotated {
-				t.Fatalf("domain entry annotation = %t, want %t", !tc.annotated, tc.annotated)
+			// Upload failures happen outside the domain loop and are never
+			// annotated with an entry number.
+			if strings.Contains(err.Error(), "entry ") {
+				t.Fatalf("upload failure was annotated as a domain entry: %q", err.Error())
 			}
 			if strings.Contains(err.Error(), "weird remote text") || strings.Contains(err.Error(), values[fieldCDNDomain]) {
 				t.Fatalf("error leaked remote text or the domain")
@@ -388,6 +431,80 @@ func TestQiniuMapsErrors(t *testing.T) {
 			assertNoSecrets(t, err.Error(), qiniuTestAccessKey, qiniuTestSecretKey,
 				values[fieldCDNDomain], cert.keyPEM, cert.certPEM, cert.chainPEM)
 		})
+	}
+}
+
+// TestQiniuCode200IsSuccess covers the numeric success envelope: HTTP 200
+// with {"code":200} must not be classified as a remote error.
+func TestQiniuCode200IsSuccess(t *testing.T) {
+	cert := makeTestCertificate(t, []string{"cdn.example.com"})
+	values := qiniuValues()
+	fake := &fakeJSONCDN{responses: []*http.Response{
+		qiniuJSONResponse(http.StatusOK, "req-code-200", map[string]any{
+			"code":   200,
+			"certID": "cert-1",
+		}),
+		qiniuJSONResponse(http.StatusOK, "req-bind", map[string]any{"code": 200}),
+	}}
+	handler := handlerForProvider(&qiniuProvider{newDoer: func() httpDoer { return fake }})
+
+	message, err := handler.Push(context.Background(), deployRequestForKind(qiniuTargetKind, values, cert, false))
+	if err != nil {
+		t.Fatalf("Push returned %v", err)
+	}
+	if len(fake.calls) != 2 {
+		t.Fatalf("API calls = %d, want 2", len(fake.calls))
+	}
+	if !strings.Contains(message, "req-code-200") {
+		t.Fatalf("success message does not carry the upload request id")
+	}
+	assertNoSecrets(t, message, qiniuTestAccessKey, qiniuTestSecretKey,
+		values[fieldCDNDomain], "cdn.example.com", "cert-1", cert.keyPEM, cert.certPEM, cert.chainPEM)
+}
+
+// TestQiniuMaliciousDomainShapedCodeAndRequestID checks the shared sanitizers:
+// a response cannot smuggle the configured domain through the code, the
+// request id, or the redacted log line.
+func TestQiniuMaliciousDomainShapedCodeAndRequestID(t *testing.T) {
+	cert := makeTestCertificate(t, []string{"cdn.example.com"})
+	values := qiniuValues()
+	fake := &fakeJSONCDN{responses: []*http.Response{
+		qiniuJSONResponse(http.StatusBadRequest, "cdn.example.com", map[string]any{
+			"code":  "cdn.example.com",
+			"error": "remote-marker for cdn.example.com with " + qiniuTestSecretKey,
+		}),
+	}}
+	handler := handlerForProvider(&qiniuProvider{newDoer: func() httpDoer { return fake }})
+
+	var logs bytes.Buffer
+	sdk.Logger.SetOutput(&logs)
+	defer sdk.Logger.SetOutput(os.Stderr)
+
+	_, err := handler.Push(context.Background(), deployRequestForKind(qiniuTargetKind, values, cert, false))
+	assertRPCErrorCode(t, err, protocol.CodeInternalError)
+	if strings.Contains(err.Error(), "cdn.example.com") || strings.Contains(logs.String(), "cdn.example.com") {
+		t.Fatalf("error or redacted log leaked the domain-shaped code/request id")
+	}
+	if strings.Contains(err.Error(), "remote-marker") || strings.Contains(logs.String(), qiniuTestSecretKey) {
+		t.Fatalf("error or redacted log leaked remote text or the secret")
+	}
+	assertNoSecrets(t, err.Error(), qiniuTestAccessKey, qiniuTestSecretKey,
+		values[fieldCDNDomain], "cdn.example.com", cert.keyPEM, cert.certPEM, cert.chainPEM)
+}
+
+func TestQiniuDryRunAcceptsLegacyDomainField(t *testing.T) {
+	cert := makeTestCertificate(t, []string{"cdn.example.com"})
+	values := qiniuValues()
+	fake := &fakeJSONCDN{responses: []*http.Response{
+		qiniuJSONResponse(http.StatusOK, "req-legacy", map[string]any{
+			"domain":   "cdn.example.com",
+			"protocol": "https",
+		}),
+	}}
+	handler := handlerForProvider(&qiniuProvider{newDoer: func() httpDoer { return fake }})
+
+	if _, err := handler.Push(context.Background(), deployRequestForKind(qiniuTargetKind, values, cert, true)); err != nil {
+		t.Fatalf("Push returned %v", err)
 	}
 }
 

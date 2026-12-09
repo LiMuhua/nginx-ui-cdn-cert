@@ -24,7 +24,7 @@ const (
 	volcengineEndpointHost  = "cdn.volcengineapi.com"
 	volcengineAPIVersion    = "2021-03-01"
 	volcengineRegion        = "cn-north-1"
-	volcengineService       = "cdn"
+	volcengineService       = "CDN"
 	volcengineRequestType   = "request"
 	volcengineSignatureAlg  = "HMAC-SHA256"
 	volcengineDateLayout    = "20060102T150405Z"
@@ -158,10 +158,9 @@ func (p *volcengineProvider) Push(ctx context.Context, cfg providerConfig, cert 
 		if ctx.Err() != nil {
 			return deployResult{}, errDeployCanceled
 		}
-		failure, annotate := volcengineFailure(err, c.AccessKeyID)
-		if annotate {
-			return deployResult{}, &domainFailure{entry: 1, err: failure}
-		}
+		// AddCertificate runs before the batch domain loop, so a rejection
+		// there is not one particular CDN domain's entry.
+		failure, _ := volcengineFailure(err, c.AccessKeyID)
 		return deployResult{}, failure
 	}
 	if ctx.Err() != nil {
@@ -229,6 +228,23 @@ func (e *volcengineAPIError) Error() string {
 	return fmt.Sprintf("Volcengine CDN request failed with HTTP %d", e.HTTPStatus)
 }
 
+// volcengineDuplicateUnresolvedError keeps the original API error reachable
+// with errors.As so the redacted failure log can still report its request id,
+// code and status even though the user-facing error is generic.
+type volcengineDuplicateUnresolvedError struct {
+	apiErr *volcengineAPIError
+}
+
+func (e *volcengineDuplicateUnresolvedError) Error() string {
+	return errVolcengineDuplicateUnresolved.Error()
+}
+
+func (e *volcengineDuplicateUnresolvedError) Unwrap() error { return e.apiErr }
+
+func (e *volcengineDuplicateUnresolvedError) Is(target error) bool {
+	return target == errVolcengineDuplicateUnresolved
+}
+
 type volcengineClient struct {
 	endpoint        string
 	accessKeyID     string
@@ -283,7 +299,7 @@ func (c *volcengineClient) addCertificate(ctx context.Context, chain, privateKey
 			if apiErr.duplicateCertID != "" {
 				return apiErr.duplicateCertID, apiErr.RequestID, nil
 			}
-			return "", apiErr.RequestID, errVolcengineDuplicateUnresolved
+			return "", apiErr.RequestID, &volcengineDuplicateUnresolvedError{apiErr: apiErr}
 		}
 		return "", "", err
 	}
