@@ -47,6 +47,7 @@ func defaultProviders() providerRegistry {
 	baidu := newBaiduProvider()
 	volcengine := newVolcengineProvider()
 	qiniu := newQiniuProvider()
+	bunny := newBunnyProvider()
 	return providerRegistry{
 		aliyun.Kind():     aliyun,
 		tencent.Kind():    tencent,
@@ -55,6 +56,7 @@ func defaultProviders() providerRegistry {
 		baidu.Kind():      baidu,
 		volcengine.Kind(): volcengine,
 		qiniu.Kind():      qiniu,
+		bunny.Kind():      bunny,
 	}
 }
 
