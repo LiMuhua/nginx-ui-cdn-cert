@@ -489,6 +489,171 @@ func TestCloudflareMatchCertificate(t *testing.T) {
 	}
 }
 
+func TestCloudflareMatchCertificateWildcardHost(t *testing.T) {
+	certs := []cloudflareCertificate{
+		{ID: "wild", Hosts: []string{"*.example.com"}, Status: "active"},
+	}
+	for _, domain := range []string{"cdn.example.com", "a.b.example.com"} {
+		if domain == "a.b.example.com" {
+			if cloudflareMatchCertificate(certs, []string{domain}) != nil {
+				t.Fatalf("wildcard certificate must not match a multi-label host")
+			}
+			continue
+		}
+		match := cloudflareMatchCertificate(certs, []string{domain})
+		if match == nil || match.ID != "wild" {
+			t.Fatalf("wildcard certificate did not match %q", domain)
+		}
+	}
+}
+
+func TestCloudflareHostsEqual(t *testing.T) {
+	if !cloudflareHostsEqual([]string{"a.example.com", "B.Example.COM"}, []string{"b.example.com", "a.example.com"}) {
+		t.Fatalf("equal sets were not recognized")
+	}
+	if cloudflareHostsEqual([]string{"a.example.com"}, []string{"a.example.com", "b.example.com"}) {
+		t.Fatalf("subset was treated as equal")
+	}
+	if cloudflareHostsEqual([]string{"a.example.com", "b.example.com"}, []string{"a.example.com"}) {
+		t.Fatalf("superset was treated as equal")
+	}
+}
+
+func TestCloudflarePushPreservesExtraHostsWhenLeafCoversThem(t *testing.T) {
+	cert := makeTestCertificate(t, []string{"a.example.com", "b.example.com"})
+	values := cloudflareValues()
+	values[fieldCDNDomain] = "a.example.com"
+	fake := &fakeJSONCDN{responses: []*http.Response{
+		cloudflareListResponse([]map[string]any{{
+			"id":     "cert-extra",
+			"hosts":  []string{"a.example.com", "b.example.com"},
+			"status": "active",
+		}}, 0, "ray-list"),
+		cloudflareMutationResponse("cert-extra", "ray-patch"),
+	}}
+	handler := handlerForProvider(&cloudflareProvider{newDoer: func() httpDoer { return fake }})
+
+	message, err := handler.Push(context.Background(), deployRequestForKind(cloudflareTargetKind, values, cert, false))
+	if err != nil {
+		t.Fatalf("Push returned %v", err)
+	}
+	if len(fake.calls) != 2 {
+		t.Fatalf("API calls = %d, want list plus one mutation", len(fake.calls))
+	}
+	if fake.calls[1].method != http.MethodPatch {
+		t.Fatalf("leaf covering every existing host should PATCH, got %q", fake.calls[1].method)
+	}
+	if !strings.Contains(message, "ray-patch") {
+		t.Fatalf("success message is missing the request id")
+	}
+	assertNoSecrets(t, message, cloudflareTestToken, cloudflareTestZoneID,
+		"a.example.com", "b.example.com", cert.keyPEM, cert.certPEM, cert.chainPEM)
+}
+
+func TestCloudflarePushCreatesWhenLeafDoesNotCoverExtraHosts(t *testing.T) {
+	cert := makeTestCertificate(t, []string{"a.example.com"})
+	values := cloudflareValues()
+	values[fieldCDNDomain] = "a.example.com"
+	fake := &fakeJSONCDN{responses: []*http.Response{
+		cloudflareListResponse([]map[string]any{{
+			"id":     "cert-extra",
+			"hosts":  []string{"a.example.com", "b.example.com"},
+			"status": "active",
+		}}, 0, "ray-list"),
+		cloudflareMutationResponse("cert-new", "ray-post"),
+	}}
+	handler := handlerForProvider(&cloudflareProvider{newDoer: func() httpDoer { return fake }})
+
+	message, err := handler.Push(context.Background(), deployRequestForKind(cloudflareTargetKind, values, cert, false))
+	if err != nil {
+		t.Fatalf("Push returned %v", err)
+	}
+	if len(fake.calls) != 2 {
+		t.Fatalf("API calls = %d, want list plus one mutation", len(fake.calls))
+	}
+	if fake.calls[1].method != http.MethodPost {
+		t.Fatalf("dropping extra host coverage must create a new certificate, got %q", fake.calls[1].method)
+	}
+	if !strings.Contains(message, "ray-post") {
+		t.Fatalf("success message is missing the request id")
+	}
+	assertNoSecrets(t, message, cloudflareTestToken, cloudflareTestZoneID,
+		"a.example.com", "b.example.com", cert.keyPEM, cert.certPEM, cert.chainPEM)
+}
+
+func TestCloudflarePushCreatesWhenExistingHostsAreSubset(t *testing.T) {
+	cert := makeTestCertificate(t, []string{"a.example.com", "b.example.com"})
+	values := cloudflareValues()
+	values[fieldCDNDomain] = "a.example.com,b.example.com"
+	fake := &fakeJSONCDN{responses: []*http.Response{
+		cloudflareListResponse([]map[string]any{{
+			"id":     "cert-subset",
+			"hosts":  []string{"a.example.com"},
+			"status": "active",
+		}}, 0, "ray-list"),
+		cloudflareMutationResponse("cert-new", "ray-post"),
+	}}
+	handler := handlerForProvider(&cloudflareProvider{newDoer: func() httpDoer { return fake }})
+
+	message, err := handler.Push(context.Background(), deployRequestForKind(cloudflareTargetKind, values, cert, false))
+	if err != nil {
+		t.Fatalf("Push returned %v", err)
+	}
+	if len(fake.calls) != 2 {
+		t.Fatalf("API calls = %d, want list plus one mutation", len(fake.calls))
+	}
+	if fake.calls[1].method != http.MethodPost {
+		t.Fatalf("existing hosts subset of configured domains must create, got %q", fake.calls[1].method)
+	}
+	if !strings.Contains(message, "ray-post") {
+		t.Fatalf("success message is missing the request id")
+	}
+	assertNoSecrets(t, message, cloudflareTestToken, cloudflareTestZoneID,
+		"a.example.com", "b.example.com", cert.keyPEM, cert.certPEM, cert.chainPEM)
+}
+
+func TestCloudflareMapsPlanError1011(t *testing.T) {
+	cert := makeTestCertificate(t, []string{"cdn.example.com"})
+	values := cloudflareValues()
+	fake := &fakeJSONCDN{responses: []*http.Response{
+		cloudflareErrorResponse(http.StatusBadRequest, []int{1011}, cloudflareRemoteMarker, "ray-error"),
+	}}
+	handler := handlerForProvider(&cloudflareProvider{newDoer: func() httpDoer { return fake }})
+
+	_, err := handler.Push(context.Background(), deployRequestForKind(cloudflareTargetKind, values, cert, true))
+	rpcErr := assertRPCErrorCode(t, err, protocol.CodeInvalidParams)
+	if !strings.Contains(rpcErr.Message, "Business") || !strings.Contains(rpcErr.Message, "Enterprise") {
+		t.Fatalf("plan error did not mention the required plan")
+	}
+	if strings.Contains(rpcErr.Message, cloudflareRemoteMarker) || strings.Contains(rpcErr.Message, "entry ") {
+		t.Fatalf("plan error leaked remote text or was annotated")
+	}
+	assertNoSecrets(t, rpcErr.Message, cloudflareTestToken, cloudflareTestZoneID,
+		values[fieldCDNDomain], cert.keyPEM, cert.certPEM, cert.chainPEM)
+}
+
+func TestCloudflareSanitizesCFRay(t *testing.T) {
+	cert := makeTestCertificate(t, []string{"cdn.example.com"})
+	values := cloudflareValues()
+	fake := &fakeJSONCDN{responses: []*http.Response{
+		cloudflareListResponse([]map[string]any{}, 0, "ray.with:colon"),
+	}}
+	handler := handlerForProvider(&cloudflareProvider{newDoer: func() httpDoer { return fake }})
+
+	message, err := handler.Push(context.Background(), deployRequestForKind(cloudflareTargetKind, values, cert, true))
+	if err != nil {
+		t.Fatalf("Push returned %v", err)
+	}
+	if strings.Contains(message, "ray.with") || strings.Contains(message, "ray.with:colon") {
+		t.Fatalf("dry-run message echoed an unsanitized CF-Ray value")
+	}
+	if strings.Contains(message, "RequestId") {
+		t.Fatalf("dry-run message added an empty RequestId")
+	}
+	assertNoSecrets(t, message, cloudflareTestToken, cloudflareTestZoneID,
+		values[fieldCDNDomain], cert.keyPEM, cert.certPEM, cert.chainPEM)
+}
+
 func TestCloudflareSafeID(t *testing.T) {
 	for _, value := range []string{"cert-1", "abc_DEF", "123"} {
 		if !cloudflareSafeID(value) {

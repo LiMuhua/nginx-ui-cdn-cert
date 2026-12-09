@@ -271,18 +271,22 @@ func ucloudSignature(params map[string]string, privateKey string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// listDomains pages through GetUcdnDomainInfoList. The request uses the
-// plugin's Offset/Limit pagination; TotalCount and a short page both end the
-// loop, and the page cap prevents an unbounded loop against a misbehaving API.
+// listDomains pages through GetUcdnDomainInfoList. Current UCloud docs describe
+// PageIndex/PageSize while older deployments accept Offset/Limit; both pairs
+// are sent with the same page window so either server generation addresses the
+// same records. TotalCount and a short page both end the loop, and the page cap
+// prevents an unbounded loop against a misbehaving API.
 func (c *ucloudClient) listDomains(ctx context.Context) (*ucloudDomainList, error) {
 	result := &ucloudDomainList{domainIDs: map[string]string{}}
 	seen := 0
 
 	for page := 0; page < ucloudDomainMaxPages; page++ {
 		params := map[string]string{
-			"Action": "GetUcdnDomainInfoList",
-			"Offset": strconv.Itoa(page * ucloudDomainPageLimit),
-			"Limit":  strconv.Itoa(ucloudDomainPageLimit),
+			"Action":    "GetUcdnDomainInfoList",
+			"PageIndex": strconv.Itoa(page + 1),
+			"PageSize":  strconv.Itoa(ucloudDomainPageLimit),
+			"Offset":    strconv.Itoa(page * ucloudDomainPageLimit),
+			"Limit":     strconv.Itoa(ucloudDomainPageLimit),
 		}
 		if c.projectID != "" {
 			params["ProjectId"] = c.projectID
@@ -574,8 +578,8 @@ func ucloudFailure(err error, publicKey string) (error, bool) {
 		info.certificateRelated = apiErr.CertificateRelated
 	}
 
-	sdk.Warnf("UCloud CDN request failed provider=%s code=%s status=%d public_key=%s request_id=%s",
-		ucloudTargetKind, safeCode(info.code()), info.statusCode, sdk.Redact(publicKey), info.requestID)
+	sdk.Warnf("UCloud CDN request failed provider=%s code=%s status=%d request_id=%s",
+		ucloudTargetKind, safeCode(info.code()), info.statusCode, info.requestID)
 
 	switch {
 	case info.retCode == 170 || info.retCode == 171:

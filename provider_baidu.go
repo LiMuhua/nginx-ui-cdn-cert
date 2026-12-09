@@ -400,8 +400,8 @@ func baiduFailure(err error, accessKeyID string) (error, bool) {
 		info.requestID = apiErr.RequestID
 	}
 
-	sdk.Warnf("Baidu AI Cloud CDN request failed provider=%s code=%s status=%d ak_id=%s request_id=%s",
-		baiduTargetKind, safeCode(info.code), info.statusCode, sdk.Redact(accessKeyID), info.requestID)
+	sdk.Warnf("Baidu AI Cloud CDN request failed provider=%s code=%s status=%d request_id=%s",
+		baiduTargetKind, safeCode(info.code), info.statusCode, info.requestID)
 
 	code := strings.ToLower(safeCode(info.code))
 	switch {

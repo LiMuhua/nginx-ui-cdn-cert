@@ -30,7 +30,7 @@ func tencentValues() map[string]string {
 	}
 }
 
-func tencentDescribeResponse(status int, requestID string, https map[string]any, errCode string) *http.Response {
+func tencentDescribeResponseFor(domain string, status int, requestID string, https map[string]any, errCode string) *http.Response {
 	response := map[string]any{"RequestId": requestID}
 	if errCode != "" {
 		response["Error"] = map[string]any{
@@ -42,13 +42,17 @@ func tencentDescribeResponse(status int, requestID string, https map[string]any,
 		domains := []any{}
 		if https != nil {
 			domains = append(domains, map[string]any{
-				"Domain": "cdn.example.com",
+				"Domain": domain,
 				"Https":  https,
 			})
 		}
 		response["Domains"] = domains
 	}
 	return jsonResponse(status, map[string]any{"Response": response})
+}
+
+func tencentDescribeResponse(status int, requestID string, https map[string]any, errCode string) *http.Response {
+	return tencentDescribeResponseFor("cdn.example.com", status, requestID, https, errCode)
 }
 
 func tencentUpdateResponse(status int, requestID string, errCode string) *http.Response {
@@ -163,6 +167,14 @@ func TestTencentPushReadsThenUpdatesHTTPS(t *testing.T) {
 				"Certificate": "old-certificate",
 				"SslStatus":   "on",
 			},
+			"ClientCertInfo": map[string]any{
+				"Certificate": "client-certificate",
+				"PrivateKey":  "client-private-key",
+				"ExpireTime":  "2026-01-01T00:00:00Z",
+				"DeployTime":  "2025-01-01T00:00:00Z",
+				"Message":     "remote-marker",
+				"From":        "manual",
+			},
 		}, ""),
 		tencentUpdateResponse(http.StatusOK, "req-update", ""),
 	}}
@@ -189,6 +201,7 @@ func TestTencentPushReadsThenUpdatesHTTPS(t *testing.T) {
 			HTTP2             string          `json:"Http2"`
 			ServerCertificate string          `json:"ServerCertificate"`
 			CertInfo          map[string]any  `json:"CertInfo"`
+			ClientCertInfo    map[string]any  `json:"ClientCertInfo"`
 			SslStatus         json.RawMessage `json:"SslStatus"`
 			CertID            json.RawMessage `json:"CertId"`
 		} `json:"Https"`
@@ -218,6 +231,18 @@ func TestTencentPushReadsThenUpdatesHTTPS(t *testing.T) {
 	}
 	if len(update.HTTPS.CertInfo) != 2 {
 		t.Fatalf("CertInfo has %d fields, want Certificate and PrivateKey only", len(update.HTTPS.CertInfo))
+	}
+	if len(update.HTTPS.ClientCertInfo) != 2 {
+		t.Fatalf("ClientCertInfo has %d fields, want Certificate and PrivateKey only", len(update.HTTPS.ClientCertInfo))
+	}
+	if update.HTTPS.ClientCertInfo["Certificate"] != "client-certificate" ||
+		update.HTTPS.ClientCertInfo["PrivateKey"] != "client-private-key" {
+		t.Fatalf("ClientCertInfo certificate fields were not preserved")
+	}
+	for _, key := range []string{"ExpireTime", "DeployTime", "Message", "From"} {
+		if _, ok := update.HTTPS.ClientCertInfo[key]; ok {
+			t.Fatalf("response-only ClientCertInfo field %s was sent back", key)
+		}
 	}
 	wantChain := cert.certPEM
 	if !strings.HasSuffix(wantChain, "\n") {
@@ -253,8 +278,8 @@ func TestTencentDryRunEmptyDomainsIsEntryFailure(t *testing.T) {
 	values := tencentValues()
 	values[fieldCDNDomain] = "a.example.com,b.example.com,c.example.com"
 	fake := &fakeJSONCDN{responses: []*http.Response{
-		tencentDescribeResponse(http.StatusOK, "req-first", map[string]any{"Switch": "on", "SslStatus": "on"}, ""),
-		tencentDescribeResponse(http.StatusOK, "req-second", nil, ""),
+		tencentDescribeResponseFor("a.example.com", http.StatusOK, "req-first", map[string]any{"Switch": "on", "SslStatus": "on"}, ""),
+		tencentDescribeResponseFor("b.example.com", http.StatusOK, "req-second", nil, ""),
 	}}
 	handler := handlerForProvider(&tencentProvider{newDoer: func() httpDoer { return fake }})
 
@@ -275,9 +300,9 @@ func TestTencentPushStopsAtFailingDomain(t *testing.T) {
 	values := tencentValues()
 	values[fieldCDNDomain] = "a.example.com,b.example.com,c.example.com"
 	fake := &fakeJSONCDN{responses: []*http.Response{
-		tencentDescribeResponse(http.StatusOK, "req-read-a", map[string]any{"Switch": "off"}, ""),
+		tencentDescribeResponseFor("a.example.com", http.StatusOK, "req-read-a", map[string]any{"Switch": "off"}, ""),
 		tencentUpdateResponse(http.StatusOK, "req-a", ""),
-		tencentDescribeResponse(http.StatusOK, "req-read-b", map[string]any{"Switch": "off"}, ""),
+		tencentDescribeResponseFor("b.example.com", http.StatusOK, "req-read-b", map[string]any{"Switch": "off"}, ""),
 		tencentUpdateResponse(http.StatusOK, "req-b", "ResourceNotFound.CdnHostNotExists"),
 	}}
 	handler := handlerForProvider(&tencentProvider{newDoer: func() httpDoer { return fake }})
@@ -320,7 +345,7 @@ func TestTencentCredentialErrorsAreNotAnnotated(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			fake := &fakeJSONCDN{responses: []*http.Response{
-				tencentDescribeResponse(http.StatusOK, "req-read", map[string]any{"Switch": "off"}, ""),
+				tencentDescribeResponseFor("a.example.com", http.StatusOK, "req-read", map[string]any{"Switch": "off"}, ""),
 				tencentUpdateResponse(http.StatusOK, "req-error", tc.code),
 			}}
 			handler := handlerForProvider(&tencentProvider{newDoer: func() httpDoer { return fake }})
@@ -490,5 +515,102 @@ func TestTencentHTTPSStatusReadsSwitchFallback(t *testing.T) {
 		if got := tencentHTTPSStatus(json.RawMessage(raw)); got != want {
 			t.Errorf("tencentHTTPSStatus(%s) = %q, want %q", raw, got, want)
 		}
+	}
+}
+
+func tencentMultiDomainResponse(domains []map[string]any, requestID string) *http.Response {
+	return jsonResponse(http.StatusOK, map[string]any{
+		"Response": map[string]any{
+			"RequestId": requestID,
+			"Domains":   domains,
+		},
+	})
+}
+
+func TestTencentSelectsExactNormalizedDomain(t *testing.T) {
+	cert := makeTestCertificate(t, []string{"cdn.example.com"})
+	values := tencentValues()
+	fake := &fakeJSONCDN{responses: []*http.Response{
+		tencentMultiDomainResponse([]map[string]any{
+			{"Domain": "other.example.com", "Https": map[string]any{"SslStatus": "off", "Switch": "off"}},
+			{"Domain": "CDN.Example.COM", "Https": map[string]any{"SslStatus": "on", "Switch": "on"}},
+		}, "req-multi"),
+	}}
+	handler := handlerForProvider(&tencentProvider{newDoer: func() httpDoer { return fake }})
+
+	message, err := handler.Push(context.Background(), deployRequestForKind(tencentTargetKind, values, cert, true))
+	if err != nil {
+		t.Fatalf("Push returned %v", err)
+	}
+	if len(fake.calls) != 1 {
+		t.Fatalf("API calls = %d, want 1", len(fake.calls))
+	}
+	if !strings.Contains(message, "current SSL status is on") {
+		t.Fatalf("dry run did not use the exact normalized domain entry")
+	}
+	if strings.Contains(message, "current SSL status is off") {
+		t.Fatalf("dry run used a different domain entry")
+	}
+	assertNoSecrets(t, message, tencentTestSecretID, tencentTestSecretKey,
+		values[fieldCDNDomain], "other.example.com", cert.keyPEM, cert.certPEM, cert.chainPEM)
+}
+
+func TestTencentMissingExactDomainIsEntryFailure(t *testing.T) {
+	cert := makeTestCertificate(t, []string{"cdn.example.com"})
+	values := tencentValues()
+	fake := &fakeJSONCDN{responses: []*http.Response{
+		tencentMultiDomainResponse([]map[string]any{
+			{"Domain": "other.example.com", "Https": map[string]any{"SslStatus": "on"}},
+		}, "req-missing"),
+	}}
+	handler := handlerForProvider(&tencentProvider{newDoer: func() httpDoer { return fake }})
+
+	_, err := handler.Push(context.Background(), deployRequestForKind(tencentTargetKind, values, cert, true))
+	assertInvalidConfigError(t, err, fieldCDNDomain)
+	if !strings.Contains(err.Error(), "entry 1 of 1") {
+		t.Fatalf("missing exact domain was not mapped to the entry")
+	}
+	if strings.Contains(err.Error(), "other.example.com") {
+		t.Fatalf("error leaked the response domain")
+	}
+	assertNoSecrets(t, err.Error(), tencentTestSecretID, tencentTestSecretKey,
+		values[fieldCDNDomain], "other.example.com", cert.keyPEM, cert.certPEM, cert.chainPEM)
+}
+
+func TestTencentSanitizesResponseRequestID(t *testing.T) {
+	fake := &fakeJSONCDN{responses: []*http.Response{
+		tencentDescribeResponse(http.StatusOK, "a.b:injected", map[string]any{"SslStatus": "on"}, ""),
+	}}
+	client := newTencentClient(tencentTestSecretID, tencentTestSecretKey, fake)
+
+	detail, err := client.describeDomainsConfig(context.Background(), "cdn.example.com")
+	if err != nil {
+		t.Fatalf("describeDomainsConfig returned %v", err)
+	}
+	if detail.requestID != "" {
+		t.Fatalf("raw Response.RequestId reached the result: %q", detail.requestID)
+	}
+}
+
+func TestTencentRequiresNonEmptyResponseObject(t *testing.T) {
+	cert := makeTestCertificate(t, []string{"cdn.example.com"})
+	values := tencentValues()
+
+	bodies := []any{
+		map[string]any{},
+		map[string]any{"Response": map[string]any{}},
+		map[string]any{"Response": nil},
+	}
+	for i, body := range bodies {
+		fake := &fakeJSONCDN{responses: []*http.Response{jsonResponse(http.StatusOK, body)}}
+		handler := handlerForProvider(&tencentProvider{newDoer: func() httpDoer { return fake }})
+
+		message, err := handler.Push(context.Background(), deployRequestForKind(tencentTargetKind, values, cert, true))
+		if message != "" {
+			t.Fatalf("case %d returned a success message without a Response object", i+1)
+		}
+		rpcErr := assertRPCErrorCode(t, err, protocol.CodeInternalError)
+		assertNoSecrets(t, rpcErr.Message, tencentTestSecretID, tencentTestSecretKey,
+			values[fieldCDNDomain], cert.keyPEM, cert.certPEM, cert.chainPEM)
 	}
 }

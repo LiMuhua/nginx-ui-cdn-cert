@@ -5,7 +5,9 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -57,7 +59,9 @@ func TestPercentEncodeRFC3986(t *testing.T) {
 
 func TestAliyunClientCallUsesFormBodyAndCommonParams(t *testing.T) {
 	fake := &fakeCDN{}
-	client := newAliyunClient("testid", "testsecret", "", fake)
+	// A non-empty cert region must select the endpoint without becoming an
+	// RPC action parameter.
+	client := newAliyunClient("testid", "testsecret", regionInternational, fake)
 
 	if _, err := client.setCdnDomainSSLCertificate(context.Background(),
 		"cdn.example.com", "certificate-chain", "private-key"); err != nil {
@@ -102,10 +106,16 @@ func TestAliyunClientCallUsesFormBodyAndCommonParams(t *testing.T) {
 		}
 	}
 	if _, ok := call.form["CertRegion"]; ok {
-		t.Fatalf("empty CertRegion must be omitted")
+		t.Fatalf("CertRegion must never be sent as an action parameter")
 	}
 	if _, ok := call.form["CertName"]; ok {
 		t.Fatalf("CertName must be omitted")
+	}
+	if call.url.Host != endpointInternational {
+		t.Fatalf("endpoint = %q, want the international endpoint selected by cert_region", call.url.Host)
+	}
+	if !call.getBodyNil {
+		t.Fatalf("POST GetBody must be nil so net/http cannot replay the signed form")
 	}
 }
 
@@ -214,5 +224,68 @@ func TestAliyunClientDoesNotCallTwiceOnError(t *testing.T) {
 	}
 	if len(fake.calls) != 1 {
 		t.Fatalf("API calls = %d, want 1: the client must not retry", len(fake.calls))
+	}
+}
+
+func TestHTTPDoerDoesNotFollowRedirects(t *testing.T) {
+	var targetHits int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/target" {
+			atomic.AddInt32(&targetHits, 1)
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		http.Redirect(w, r, "/target", http.StatusFound)
+	}))
+	defer server.Close()
+
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, server.URL+"/start", nil)
+	if err != nil {
+		t.Fatalf("create request: %v", err)
+	}
+	resp, err := newHTTPDoer().Do(req)
+	if err != nil {
+		t.Fatalf("Do returned %v", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusFound {
+		t.Fatalf("status = %d, want the unfollowed 302", resp.StatusCode)
+	}
+	if got := atomic.LoadInt32(&targetHits); got != 0 {
+		t.Fatalf("redirect target was requested %d times", got)
+	}
+}
+
+func TestSafeRequestIDRejectsHostAndURLShapes(t *testing.T) {
+	cases := map[string]string{
+		"abc-123_DEF":           "abc-123_DEF",
+		"a.b:c":                 "",
+		"cdn.example.com":       "",
+		"https://example.com":   "",
+		"a b":                   "",
+		"a\nb":                  "",
+		strings.Repeat("a", 64): strings.Repeat("a", 64),
+		strings.Repeat("a", 65): "",
+	}
+	for value, want := range cases {
+		if got := safeRequestID(value); got != want {
+			t.Errorf("safeRequestID(%q) = %q, want %q", value, got, want)
+		}
+	}
+}
+
+func TestSafeCodeStripsControlCharactersAndMessageText(t *testing.T) {
+	cases := map[string]string{
+		" CDN.0020 ":              "CDN.0020",
+		"Invalid\x00Domain.\n":    "InvalidDomain.",
+		"reason: leaked text\r\n": "reasonleakedtext",
+		"\x1b[31mE1001\x1b[0m":    "31mE10010m",
+		strings.Repeat("A", 65):   strings.Repeat("A", 64),
+	}
+	for value, want := range cases {
+		if got := safeCode(value); got != want {
+			t.Errorf("safeCode(%q) = %q, want %q", value, got, want)
+		}
 	}
 }

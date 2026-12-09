@@ -3,7 +3,9 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/x509"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
@@ -158,12 +160,24 @@ func (p *cloudflareProvider) Push(ctx context.Context, cfg providerConfig, cert 
 
 	// Cloudflare builds the chain itself: upload the leaf only, never the
 	// intermediate bundle.
-	leaf := cert.CertificatePEM
+	leafPEM := cert.CertificatePEM
+	leafCert, err := cloudflareLeafCertificate(leafPEM)
+	if err != nil {
+		return deployResult{}, sdk.Internal("Cloudflare CDN could not use the leaf certificate")
+	}
+
+	// PATCH replaces the certificate's host list with the leaf's SANs. Only
+	// reuse an existing certificate when its host set is exactly the configured
+	// set, or when the new leaf covers every host it currently serves.
+	match := cloudflareMatchCertificate(certs, c.CDNDomains)
+	patch := match != nil && (cloudflareHostsEqual(match.Hosts, c.CDNDomains) ||
+		cloudflareCertificateCoversHosts(leafCert, match.Hosts))
+
 	var requestID string
-	if match := cloudflareMatchCertificate(certs, c.CDNDomains); match != nil {
-		requestID, err = client.patchCustomCertificate(ctx, c.ZoneID, match.ID, leaf, cert.PrivateKeyPEM)
+	if patch {
+		requestID, err = client.patchCustomCertificate(ctx, c.ZoneID, match.ID, leafPEM, cert.PrivateKeyPEM)
 	} else {
-		requestID, err = client.createCustomCertificate(ctx, c.ZoneID, leaf, cert.PrivateKeyPEM)
+		requestID, err = client.createCustomCertificate(ctx, c.ZoneID, leafPEM, cert.PrivateKeyPEM)
 	}
 	if err != nil {
 		if ctx.Err() != nil {
@@ -185,13 +199,16 @@ type cloudflareCertificate struct {
 
 func cloudflareMatchCertificate(certs []cloudflareCertificate, domains []string) *cloudflareCertificate {
 	for i := range certs {
-		hosts := make(map[string]struct{}, len(certs[i].Hosts))
-		for _, host := range certs[i].Hosts {
-			hosts[normalizeDomain(host)] = struct{}{}
-		}
 		covers := true
 		for _, domain := range domains {
-			if _, ok := hosts[normalizeDomain(domain)]; !ok {
+			matched := false
+			for _, host := range certs[i].Hosts {
+				if dnsNameMatches(host, domain) {
+					matched = true
+					break
+				}
+			}
+			if !matched {
 				covers = false
 				break
 			}
@@ -201,6 +218,54 @@ func cloudflareMatchCertificate(certs []cloudflareCertificate, domains []string)
 		}
 	}
 	return nil
+}
+
+// cloudflareHostsEqual reports whether the certificate covers exactly the
+// configured domain set. Order and case are ignored.
+func cloudflareHostsEqual(hosts, domains []string) bool {
+	if len(hosts) != len(domains) {
+		return false
+	}
+	wanted := make(map[string]struct{}, len(domains))
+	for _, domain := range domains {
+		wanted[normalizeDomain(domain)] = struct{}{}
+	}
+	for _, host := range hosts {
+		normalized := normalizeDomain(host)
+		if _, ok := wanted[normalized]; !ok {
+			return false
+		}
+	}
+	return true
+}
+
+// cloudflareCertificateCoversHosts reports whether the leaf certificate can
+// replace a certificate whose hosts include every entry. A PATCH would replace
+// that certificate's host coverage with the leaf's SANs, so every existing host
+// must be covered before it is safe.
+func cloudflareCertificateCoversHosts(leaf *x509.Certificate, hosts []string) bool {
+	if leaf == nil {
+		return false
+	}
+	for _, host := range hosts {
+		normalized := normalizeDomain(host)
+		if normalized == "" {
+			continue
+		}
+		if !certificateCoversDomain(leaf, normalized) {
+			return false
+		}
+	}
+	return true
+}
+
+// cloudflareLeafCertificate parses the leaf from a PEM certificate.
+func cloudflareLeafCertificate(certPEM string) (*x509.Certificate, error) {
+	block, _ := pem.Decode([]byte(certPEM))
+	if block == nil {
+		return nil, errors.New("Cloudflare CDN could not parse the leaf certificate")
+	}
+	return x509.ParseCertificate(block.Bytes)
 }
 
 // cloudflareAPIError is the classified envelope error. Remote error messages
@@ -468,10 +533,13 @@ func cloudflareFailure(err error, apiToken string) error {
 		info = *apiErr
 	}
 
-	sdk.Warnf("Cloudflare CDN request failed provider=%s code=%s status=%d api_token=%s request_id=%s",
+	sdk.Warnf("Cloudflare CDN request failed provider=%s code=%s status=%d request_id=%s",
 		cloudflareTargetKind, safeCode(strings.Join(info.Codes, ",")), info.HTTPStatus,
-		sdk.Redact(apiToken), info.RequestID)
+		info.RequestID)
 
+	if cloudflarePlanError(info.Codes) {
+		return sdk.InvalidParams("Cloudflare CDN custom certificates require the Business or Enterprise plan. Upgrade the zone plan or use a different deploy target")
+	}
 	if info.HTTPStatus == 401 || info.HTTPStatus == 403 || cloudflareAuthCode(info.Codes) {
 		return sdk.InvalidConfig(fieldAPIToken, cloudflareTokenMessage(info.Codes))
 	}
@@ -482,6 +550,17 @@ func cloudflareFailure(err error, apiToken string) error {
 		return sdk.Internal(remoteFailureText(cloudflareProviderLabel, strings.Join(info.Codes, ","), info.HTTPStatus))
 	}
 	return sdk.Internal(remoteFailureText(cloudflareProviderLabel, strings.Join(info.Codes, ","), info.HTTPStatus))
+}
+
+// cloudflarePlanError reports API error 1011: the zone plan does not allow
+// custom certificates.
+func cloudflarePlanError(codes []string) bool {
+	for _, code := range codes {
+		if code == "1011" {
+			return true
+		}
+	}
+	return false
 }
 
 func cloudflareAuthCode(codes []string) bool {

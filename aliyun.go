@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"unicode/utf8"
 
 	sdk "github.com/nginxui/plugin-sdk-go"
 )
@@ -124,8 +123,8 @@ func (p *aliyunProvider) DryRun(ctx context.Context, cfg providerConfig) (deploy
 		}
 		if i == 0 {
 			result.requestID = detail.requestID
-			result.sslStatus = detail.model.serverCertificateStatus
-			result.domainStatus = detail.model.domainStatus
+			result.sslStatus = aliyunStatusText(detail.model.serverCertificateStatus)
+			result.domainStatus = aliyunStatusText(detail.model.domainStatus)
 		}
 	}
 	return result, nil
@@ -164,15 +163,19 @@ func (p *aliyunProvider) Push(ctx context.Context, cfg providerConfig, cert sdk.
 type aliyunErrorInfo struct {
 	code       string
 	statusCode int
-	requestID  string
 }
 
 // aliyunFailure turns a client error into a JSON-RPC error. It never copies
 // the remote message, a credential, the private key, a certificate, a domain
-// or any other config value into the text it returns.
+// or any other config value into the text it returns. A per-call context
+// deadline or cancellation is reported as a canceled deploy even when the
+// outer deploy timeout is still alive.
 func aliyunFailure(err error, accessKeyID string) error {
 	if err == nil {
 		return nil
+	}
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+		return errDeployCanceled
 	}
 
 	info := aliyunErrorInfo{}
@@ -180,12 +183,12 @@ func aliyunFailure(err error, accessKeyID string) error {
 	if errors.As(err, &apiErr) {
 		info.code = apiErr.Code
 		info.statusCode = apiErr.HTTPStatus
-		info.requestID = apiErr.RequestID
 	}
 
 	code := strings.ToLower(safeCode(info.code))
-	sdk.Warnf("Aliyun CDN request failed provider=%s code=%s status=%d ak_id=%s",
-		targetKind, safeCode(info.code), info.statusCode, sdk.Redact(accessKeyID))
+	// The AccessKey ID is never logged, not even a masked suffix.
+	sdk.Warnf("Aliyun CDN request failed provider=%s code=%s status=%d",
+		targetKind, safeCode(info.code), info.statusCode)
 
 	switch {
 	case containsAny(code, "invalidaccesskeysecret", "accesskeysecret", "accesskeysecretnotfound"):
@@ -277,11 +280,48 @@ func remoteFailureMessage(info aliyunErrorInfo) string {
 	return b.String()
 }
 
+// safeCode keeps only identifier characters from a remote error code, so a
+// server cannot inject control characters, newlines or message text into a log
+// line or user message. The result is capped at 64 characters.
 func safeCode(code string) string {
-	code = strings.Join(strings.Fields(code), " ")
-	const maxRunes = 64
-	if utf8.RuneCountInString(code) > maxRunes {
-		code = string([]rune(code)[:maxRunes]) + "..."
+	var b strings.Builder
+	b.Grow(len(code))
+	for i := 0; i < len(code); i++ {
+		c := code[i]
+		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+			(c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-' {
+			b.WriteByte(c)
+		}
+	}
+	code = b.String()
+	if len(code) > 64 {
+		code = code[:64]
 	}
 	return code
+}
+
+// aliyunAllowedStatuses is the complete set of status values the Aliyun CDN
+// detail API may report. Any other value is dropped before it reaches a
+// message or log line.
+var aliyunAllowedStatuses = map[string]struct{}{
+	"on":               {},
+	"off":              {},
+	"online":           {},
+	"offline":          {},
+	"configuring":      {},
+	"configure_failed": {},
+	"checking":         {},
+	"check_failed":     {},
+	"stopping":         {},
+	"deleting":         {},
+}
+
+// aliyunStatusText maps a remote SSL or domain status to a known safe status.
+// Unknown values are omitted instead of echoed.
+func aliyunStatusText(value string) string {
+	status := strings.ToLower(strings.TrimSpace(value))
+	if _, ok := aliyunAllowedStatuses[status]; !ok {
+		return ""
+	}
+	return status
 }

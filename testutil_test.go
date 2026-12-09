@@ -135,11 +135,12 @@ func deployRequest(cfg map[string]string, cert testCert, dryRun bool) sdk.Deploy
 // apiCall is one captured HTTP request. Tests inspect the form body, which is
 // where the client must put every API parameter, including the private key.
 type apiCall struct {
-	action string
-	method string
-	form   url.Values
-	url    *url.URL
-	header http.Header
+	action     string
+	method     string
+	form       url.Values
+	url        *url.URL
+	header     http.Header
+	getBodyNil bool
 }
 
 // fakeCDN is a network-free httpDoer. Responses are selected by 1-based call
@@ -171,11 +172,12 @@ func (f *fakeCDN) Do(req *http.Request) (*http.Response, error) {
 	}
 
 	f.calls = append(f.calls, apiCall{
-		action: form.Get("Action"),
-		method: req.Method,
-		form:   form,
-		url:    req.URL,
-		header: req.Header.Clone(),
+		action:     form.Get("Action"),
+		method:     req.Method,
+		form:       form,
+		url:        req.URL,
+		header:     req.Header.Clone(),
+		getBodyNil: req.GetBody == nil,
 	})
 	call := len(f.calls)
 	if f.hook != nil {

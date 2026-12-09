@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"net/http"
@@ -8,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	sdk "github.com/nginxui/plugin-sdk-go"
 	"github.com/nginxui/plugin-sdk-go/protocol"
 )
 
@@ -32,8 +34,11 @@ func TestPushDryRunOnlyCallsDescribe(t *testing.T) {
 	if got := call.form.Get("DomainName"); got != "cdn.example.com" {
 		t.Fatalf("Describe DomainName was not the configured value")
 	}
-	if got := call.form.Get("CertRegion"); got != regionInternational {
-		t.Fatalf("Describe CertRegion was not the configured value")
+	if _, ok := call.form["CertRegion"]; ok {
+		t.Fatalf("Describe request must not send CertRegion")
+	}
+	if call.url.Host != endpointInternational {
+		t.Fatalf("Describe endpoint = %q, want the international endpoint", call.url.Host)
 	}
 	if call.url.RawQuery != "" {
 		t.Fatalf("request parameters were placed in the URL query")
@@ -88,8 +93,11 @@ func TestPushRealSetRequestFields(t *testing.T) {
 	if got := form.Get("SSLProtocol"); got != "on" {
 		t.Fatalf("SSLProtocol = %q", got)
 	}
-	if got := form.Get("CertRegion"); got != regionInternational {
-		t.Fatalf("CertRegion was not the configured value")
+	if _, ok := form["CertRegion"]; ok {
+		t.Fatalf("Set request must not send CertRegion")
+	}
+	if call.url.Host != endpointInternational {
+		t.Fatalf("Set endpoint = %q, want the international endpoint", call.url.Host)
 	}
 	if got := form.Get("SSLPri"); got != cert.keyPEM {
 		t.Fatalf("SSLPri does not match the certificate private key")
@@ -249,8 +257,8 @@ func TestPushMultipleDomains(t *testing.T) {
 		if got := form.Get("SSLProtocol"); got != "on" {
 			t.Fatalf("Set request %d SSLProtocol was not on", i+1)
 		}
-		if got := form.Get("CertRegion"); got != regionInternational {
-			t.Fatalf("Set request %d CertRegion was not the configured value", i+1)
+		if _, ok := form["CertRegion"]; ok {
+			t.Fatalf("Set request %d must not send CertRegion", i+1)
 		}
 		if got := form.Get("SSLPri"); got != cert.keyPEM {
 			t.Fatalf("Set request %d SSLPri does not match the private key", i+1)
@@ -578,7 +586,7 @@ func TestPushDryRunCancelsAtSecondDomain(t *testing.T) {
 	)
 }
 
-func TestPushDefaultsRegionToCnHangzhou(t *testing.T) {
+func TestPushDefaultsRegionToCnHangzhouEndpoint(t *testing.T) {
 	cert := makeTestCertificate(t, []string{"cdn.example.com"})
 	fake := &fakeCDN{responses: []*http.Response{setResponse("request-default-region")}}
 	handler := handlerWith(fake)
@@ -586,8 +594,11 @@ func TestPushDefaultsRegionToCnHangzhou(t *testing.T) {
 	if _, err := handler.Push(context.Background(), deployRequest(validConfigValues(), cert, false)); err != nil {
 		t.Fatalf("Push returned %v", err)
 	}
-	if got := fake.calls[0].form.Get("CertRegion"); got != regionDefault {
-		t.Fatalf("CertRegion was not the default value")
+	if got := fake.calls[0].url.Host; got != endpointDomestic {
+		t.Fatalf("endpoint = %q, want the default domestic endpoint", got)
+	}
+	if _, ok := fake.calls[0].form["CertRegion"]; ok {
+		t.Fatalf("Set request must not send CertRegion")
 	}
 }
 
@@ -1108,6 +1119,121 @@ func TestPushMessageDoesNotEchoCertificateName(t *testing.T) {
 			)
 		})
 	}
+}
+
+func TestPushMapsPerCallDeadlineAndCancelToDeployCanceled(t *testing.T) {
+	cert := makeTestCertificate(t, []string{"cdn.example.com"})
+	values := validConfigValues()
+
+	for name, callErr := range map[string]error{
+		"deadline exceeded": context.DeadlineExceeded,
+		"context canceled":  context.Canceled,
+	} {
+		t.Run(name, func(t *testing.T) {
+			fake := &fakeCDN{errAt: map[int]error{1: callErr}}
+			handler := handlerWith(fake)
+
+			message, err := handler.Push(context.Background(), deployRequest(values, cert, false))
+			if message != "" {
+				t.Fatalf("Push returned a message after a per-call timeout")
+			}
+			rpcErr := assertRPCErrorCode(t, err, protocol.CodeInternalError)
+			if !strings.Contains(rpcErr.Message, "canceled or timed out while contacting Aliyun CDN") {
+				t.Fatalf("per-call timeout was not mapped to a canceled deploy message")
+			}
+			assertNoSecrets(t, rpcErr.Message,
+				values[fieldAccessKeyID], values[fieldAccessKeySecret], values[fieldCDNDomain],
+				cert.keyPEM, cert.certPEM, cert.chainPEM,
+			)
+		})
+	}
+}
+
+func TestPushOmitsUnknownRemoteStatuses(t *testing.T) {
+	cert := makeTestCertificate(t, []string{"cdn.example.com"})
+	values := validConfigValues()
+	fake := &fakeCDN{responses: []*http.Response{
+		describeResponse("request-status", "on but with injected text\n", "online with injected text"),
+	}}
+	handler := handlerWith(fake)
+
+	message, err := handler.Push(context.Background(), deployRequest(values, cert, true))
+	if err != nil {
+		t.Fatalf("Push returned %v", err)
+	}
+	for _, injected := range []string{"injected text", "current SSL status", "current domain status"} {
+		if strings.Contains(message, injected) {
+			t.Fatalf("message echoed an unknown remote status or kept its label")
+		}
+	}
+	if !strings.Contains(message, "request-status") {
+		t.Fatalf("message omitted the safe request id")
+	}
+}
+
+func TestAliyunLogOmitsAccessKeyID(t *testing.T) {
+	var buffer bytes.Buffer
+	previous := sdk.Logger
+	sdk.Logger = sdk.NewLogger(&buffer)
+	defer func() {
+		sdk.Logger = previous
+	}()
+
+	cert := makeTestCertificate(t, []string{"cdn.example.com"})
+	values := validConfigValues()
+	fake := &fakeCDN{responses: []*http.Response{
+		errorResponse(http.StatusInternalServerError, "InternalError", "remote failure marker", "request-log"),
+	}}
+	handler := handlerWith(fake)
+
+	if _, err := handler.Push(context.Background(), deployRequest(values, cert, false)); err == nil {
+		t.Fatalf("Push accepted an error response")
+	}
+
+	logText := buffer.String()
+	if !strings.Contains(logText, "Aliyun CDN request failed") {
+		t.Fatalf("expected an Aliyun failure log line")
+	}
+	if strings.Contains(logText, values[fieldAccessKeyID]) {
+		t.Fatalf("log contains the AccessKey ID")
+	}
+	if strings.Contains(logText, "ak_id") {
+		t.Fatalf("log contains an AccessKey ID field, even masked")
+	}
+}
+
+type emptyDomainConfig struct{}
+
+func (emptyDomainConfig) Domains() []string { return nil }
+
+type emptyDomainProvider struct{}
+
+func (emptyDomainProvider) Kind() string  { return "empty-domain" }
+func (emptyDomainProvider) Label() string { return "Empty Domain" }
+func (emptyDomainProvider) ParseConfig(map[string]string) (providerConfig, error) {
+	return emptyDomainConfig{}, nil
+}
+func (emptyDomainProvider) DryRun(context.Context, providerConfig) (deployResult, error) {
+	return deployResult{}, sdk.Internal("must not be called")
+}
+func (emptyDomainProvider) Push(context.Context, providerConfig, sdk.DeployCertificate) (deployResult, error) {
+	return deployResult{}, sdk.Internal("must not be called")
+}
+
+func TestHandlerRejectsConfigWithoutDomains(t *testing.T) {
+	handler := &deployHandler{providers: providerRegistry{
+		"empty-domain": emptyDomainProvider{},
+	}}
+
+	err := handler.Validate(context.Background(), "empty-domain", map[string]string{})
+	assertInvalidConfigError(t, err, fieldCDNDomain)
+
+	_, err = handler.Push(context.Background(), sdk.DeployRequest{
+		Kind:        "empty-domain",
+		Config:      map[string]string{},
+		Certificate: sdk.DeployCertificate{},
+	})
+	assertInvalidConfigError(t, err, fieldCDNDomain)
 }
 
 func TestDefaultRegistryContainsExpectedProviders(t *testing.T) {
