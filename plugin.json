@@ -40,7 +40,8 @@
   "network_hosts": [
     "cdn.aliyuncs.com",
     "cdn.ap-southeast-1.aliyuncs.com",
-    "cdn.tencentcloudapi.com"
+    "cdn.tencentcloudapi.com",
+    "cdn.myhuaweicloud.com"
   ],
   "permission_reasons": {
     "cert.deploy": "To receive the certificate and private key when Nginx UI deploys a certificate to an Aliyun CDN target.",
@@ -106,6 +107,44 @@
               "help_text": "SecretId 对应的 SecretKey，由 Nginx UI 加密存储并在界面遮罩。",
               "required": true,
               "secret": true
+            },
+            {
+              "key": "cdn_domain",
+              "type": "textarea",
+              "display_name": "CDN 加速域名",
+              "help_text": "每行一个；也支持英文/中文逗号、分号、顿号、空格分隔；1–100 个；全部域名必须被证书覆盖；不能是 IP 字面量。",
+              "required": true
+            }
+          ]
+        }
+      },
+      {
+        "code": "huawei-cdn",
+        "name": "Huawei Cloud CDN",
+        "configuration": {
+          "fields": [
+            {
+              "key": "access_key_id",
+              "type": "text",
+              "display_name": "AccessKey ID",
+              "help_text": "华为云 API 密钥 AccessKey ID，建议使用只授予 CDN 配置权限的子账号。",
+              "required": true,
+              "secret": true
+            },
+            {
+              "key": "access_key_secret",
+              "type": "text",
+              "display_name": "AccessKey Secret",
+              "help_text": "AccessKey ID 对应的 Secret，由 Nginx UI 加密存储并在界面遮罩。",
+              "required": true,
+              "secret": true
+            },
+            {
+              "key": "enterprise_project_id",
+              "type": "text",
+              "display_name": "企业项目 ID",
+              "help_text": "可选；填写后请求会带上 enterprise_project_id 查询参数。",
+              "required": false
             },
             {
               "key": "cdn_domain",
