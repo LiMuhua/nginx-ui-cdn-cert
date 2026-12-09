@@ -274,4 +274,4 @@ release/signed/io.github.limuhua.cdn-cert-2.1.0.tar.gz.sha256
 
 ## 许可证
 
-MIT，版权 LiMuhua 2026。见包根目录的 `LICENSE`。
+AGPL-3.0，版权 LiMuhua 2026。见包根目录的 `LICENSE`。
