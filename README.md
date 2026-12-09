@@ -274,4 +274,4 @@ The signed package contains 17 entries (the extra files are `plugin.signer`, `pl
 
 ## License
 
-MIT, copyright LiMuhua 2026. See `LICENSE` in the package root.
+AGPL-3.0, copyright LiMuhua 2026. See `LICENSE` in the package root.
