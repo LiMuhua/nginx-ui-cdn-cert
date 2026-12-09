@@ -42,9 +42,11 @@ type providerRegistry map[string]provider
 func defaultProviders() providerRegistry {
 	aliyun := newAliyunProvider()
 	tencent := newTencentProvider()
+	huawei := newHuaweiProvider()
 	return providerRegistry{
 		aliyun.Kind():  aliyun,
 		tencent.Kind(): tencent,
+		huawei.Kind():  huawei,
 	}
 }
 
