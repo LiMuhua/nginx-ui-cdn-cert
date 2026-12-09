@@ -1,0 +1,218 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+)
+
+// TestRPCSignatureMatchesOfficialVector checks the stdlib signer against a
+// deterministic vector produced by the official SDK's
+// openapiutil.GetRPCSignature (darabonba-openapi/v2 v2.2.6, POST,
+// AccessKeySecret "testsecret"). The official SDK was used only to generate
+// this constant and is not a test dependency.
+func TestRPCSignatureMatchesOfficialVector(t *testing.T) {
+	params := map[string]string{
+		"Action":           "SetCdnDomainSSLCertificate",
+		"Format":           "JSON",
+		"Version":          "2018-05-10",
+		"Timestamp":        "2026-12-09T02:03:04Z",
+		"SignatureNonce":   "0123456789abcdef0123456789abcdef",
+		"AccessKeyId":      "testid",
+		"SignatureMethod":  "HMAC-SHA1",
+		"SignatureVersion": "1.0",
+		"DomainName":       "cdn.example.com",
+		"CertType":         "upload",
+		"SSLProtocol":      "on",
+		"SSLPub":           "-----BEGIN CERTIFICATE-----\nQUJD+/==\n-----END CERTIFICATE-----\n",
+		"SSLPri":           "dummy-pem-body\n",
+	}
+	const want = "j1iliBptCyg+w8SEJcr/HkwcXSc="
+
+	if got := rpcSignature(http.MethodPost, params, "testsecret"); got != want {
+		t.Fatalf("signature mismatch\n got: %s\nwant: %s", got, want)
+	}
+}
+
+func TestPercentEncodeRFC3986(t *testing.T) {
+	cases := map[string]string{
+		"a b":      "a%20b",
+		"*":        "%2A",
+		"~":        "~",
+		"/":        "%2F",
+		"+=":       "%2B%3D",
+		"中文":       "%E4%B8%AD%E6%96%87",
+		"A-z_0.9~": "A-z_0.9~",
+	}
+	for input, want := range cases {
+		if got := percentEncode(input); got != want {
+			t.Errorf("percentEncode(%q) = %q, want %q", input, got, want)
+		}
+	}
+}
+
+func TestAliyunClientCallUsesFormBodyAndCommonParams(t *testing.T) {
+	fake := &fakeCDN{}
+	client := newAliyunClient("testid", "testsecret", "", fake)
+
+	if _, err := client.setCdnDomainSSLCertificate(context.Background(),
+		"cdn.example.com", "certificate-chain", "private-key"); err != nil {
+		t.Fatalf("setCdnDomainSSLCertificate returned %v", err)
+	}
+	if len(fake.calls) != 1 {
+		t.Fatalf("API calls = %d, want 1", len(fake.calls))
+	}
+	call := fake.calls[0]
+	if call.method != http.MethodPost {
+		t.Fatalf("method = %q, want POST", call.method)
+	}
+	if call.url.RawQuery != "" {
+		t.Fatalf("request parameters were placed in the URL query")
+	}
+	if got := call.url.Path; got != "/" {
+		t.Fatalf("path = %q, want /", got)
+	}
+	if got := call.header.Get("Content-Type"); got != "application/x-www-form-urlencoded" {
+		t.Fatalf("Content-Type = %q", got)
+	}
+	for key, want := range map[string]string{
+		"Action":           "SetCdnDomainSSLCertificate",
+		"Version":          aliyunAPIVersion,
+		"Format":           "JSON",
+		"AccessKeyId":      "testid",
+		"SignatureMethod":  "HMAC-SHA1",
+		"SignatureVersion": "1.0",
+		"DomainName":       "cdn.example.com",
+		"CertType":         "upload",
+		"SSLProtocol":      "on",
+		"SSLPub":           "certificate-chain",
+		"SSLPri":           "private-key",
+	} {
+		if got := call.form.Get(key); got != want {
+			t.Fatalf("%s was not the expected parameter", key)
+		}
+	}
+	for _, key := range []string{"SignatureNonce", "Timestamp", "Signature"} {
+		if call.form.Get(key) == "" {
+			t.Fatalf("%s was missing", key)
+		}
+	}
+	if _, ok := call.form["CertRegion"]; ok {
+		t.Fatalf("empty CertRegion must be omitted")
+	}
+	if _, ok := call.form["CertName"]; ok {
+		t.Fatalf("CertName must be omitted")
+	}
+}
+
+func TestNewHTTPDoerTransportSettings(t *testing.T) {
+	client, ok := newHTTPDoer().(*http.Client)
+	if !ok {
+		t.Fatalf("newHTTPDoer returned %T, want *http.Client", newHTTPDoer())
+	}
+	if client.Timeout != 0 {
+		t.Fatalf("client has an overall timeout; per-call contexts must govern")
+	}
+	if client.CheckRedirect == nil {
+		t.Fatalf("client follows redirects")
+	}
+	transport, ok := client.Transport.(*http.Transport)
+	if !ok {
+		t.Fatalf("transport is %T, want *http.Transport", client.Transport)
+	}
+	if transport.Proxy == nil {
+		t.Fatalf("transport does not use the environment proxy")
+	}
+	if transport.DialContext == nil {
+		t.Fatalf("transport has no dial timeout")
+	}
+	if transport.TLSHandshakeTimeout != aliyunConnectTimeout {
+		t.Fatalf("TLS handshake timeout = %s, want %s", transport.TLSHandshakeTimeout, aliyunConnectTimeout)
+	}
+	if transport.ResponseHeaderTimeout != aliyunAPITimeout {
+		t.Fatalf("response header timeout = %s, want %s", transport.ResponseHeaderTimeout, aliyunAPITimeout)
+	}
+	if transport.MaxIdleConnsPerHost != aliyunIdleConnsPerHost {
+		t.Fatalf("MaxIdleConnsPerHost = %d", transport.MaxIdleConnsPerHost)
+	}
+	if aliyunAPITimeout != 30*time.Second {
+		t.Fatalf("per-request timeout = %s, want 30s", aliyunAPITimeout)
+	}
+}
+
+func TestAliyunClientCapsResponseBody(t *testing.T) {
+	body := strings.Repeat("x", aliyunMaxResponseBytes+1)
+	fake := &fakeCDN{responses: []*http.Response{{
+		StatusCode: http.StatusOK,
+		Status:     "200 OK",
+		Header:     http.Header{"Content-Type": []string{"application/json"}},
+		Body:       io.NopCloser(strings.NewReader(body)),
+	}}}
+	client := newAliyunClient("testid", "testsecret", regionDefault, fake)
+
+	_, err := client.setCdnDomainSSLCertificate(context.Background(),
+		"cdn.example.com", "certificate-chain", "private-key")
+	if !errors.Is(err, errAliyunResponseTooLarge) {
+		t.Fatalf("error = %v, want the size-limit error", err)
+	}
+}
+
+func TestAliyunClientRejectsUnreadableSuccessResponse(t *testing.T) {
+	fake := &fakeCDN{responses: []*http.Response{{
+		StatusCode: http.StatusOK,
+		Status:     "200 OK",
+		Header:     http.Header{"Content-Type": []string{"application/json"}},
+		Body:       io.NopCloser(strings.NewReader("not-json")),
+	}}}
+	client := newAliyunClient("testid", "testsecret", regionDefault, fake)
+
+	_, err := client.setCdnDomainSSLCertificate(context.Background(),
+		"cdn.example.com", "certificate-chain", "private-key")
+	if !errors.Is(err, errAliyunUnreadable) {
+		t.Fatalf("error = %v, want the unreadable-response error", err)
+	}
+}
+
+func TestAliyunClientParsesErrorEnvelopeWithoutRetainingMessage(t *testing.T) {
+	const remoteMessage = "the remote message with cdn.example.com must not be retained"
+	fake := &fakeCDN{responses: []*http.Response{
+		errorResponse(http.StatusNotFound, "InvalidDomain.NotFound", remoteMessage, "request-error"),
+	}}
+	client := newAliyunClient("testid", "testsecret", regionDefault, fake)
+
+	_, err := client.setCdnDomainSSLCertificate(context.Background(),
+		"cdn.example.com", "certificate-chain", "private-key")
+	var apiErr *aliyunAPIError
+	if !errors.As(err, &apiErr) {
+		t.Fatalf("error = %T, want *aliyunAPIError", err)
+	}
+	if apiErr.Code != "InvalidDomain.NotFound" {
+		t.Fatalf("Code = %q", apiErr.Code)
+	}
+	if apiErr.HTTPStatus != http.StatusNotFound {
+		t.Fatalf("HTTPStatus = %d", apiErr.HTTPStatus)
+	}
+	if apiErr.RequestID != "request-error" {
+		t.Fatalf("RequestID was not retained")
+	}
+	if strings.Contains(err.Error(), remoteMessage) || strings.Contains(err.Error(), "cdn.example.com") {
+		t.Fatalf("API error text retained the remote message")
+	}
+}
+
+func TestAliyunClientDoesNotCallTwiceOnError(t *testing.T) {
+	fake := &fakeCDN{errAt: map[int]error{1: errors.New("transport failed")}}
+	client := newAliyunClient("testid", "testsecret", regionDefault, fake)
+
+	if _, err := client.setCdnDomainSSLCertificate(context.Background(),
+		"cdn.example.com", "certificate-chain", "private-key"); err == nil {
+		t.Fatalf("setCdnDomainSSLCertificate returned no error")
+	}
+	if len(fake.calls) != 1 {
+		t.Fatalf("API calls = %d, want 1: the client must not retry", len(fake.calls))
+	}
+}

@@ -7,146 +7,212 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	cdn "github.com/alibabacloud-go/cdn-20180510/v10/client"
-	openapiutil "github.com/alibabacloud-go/darabonba-openapi/v2/utils"
-	"github.com/alibabacloud-go/tea/dara"
-	"github.com/alibabacloud-go/tea/tea"
 	sdk "github.com/nginxui/plugin-sdk-go"
 )
 
-// cdnAPI is the part of the Aliyun CDN client the plugin uses. Tests inject a
-// fake implementation.
-type cdnAPI interface {
-	SetCdnDomainSSLCertificate(ctx context.Context, req *cdn.SetCdnDomainSSLCertificateRequest) (*cdn.SetCdnDomainSSLCertificateResponse, error)
-	DescribeCdnDomainDetail(ctx context.Context, req *cdn.DescribeCdnDomainDetailRequest) (*cdn.DescribeCdnDomainDetailResponse, error)
+const (
+	targetKind    = "aliyun-cdn"
+	providerLabel = "Aliyun CDN"
+
+	fieldCertRegion = "cert_region"
+
+	regionDefault         = "cn-hangzhou"
+	regionInternational   = "ap-southeast-1"
+	endpointDomestic      = "cdn.aliyuncs.com"
+	endpointInternational = "cdn.ap-southeast-1.aliyuncs.com"
+)
+
+// aliyunConfig is the validated Aliyun CDN target.
+type aliyunConfig struct {
+	AccessKeyID     string
+	AccessKeySecret string
+	CDNDomains      []string
+	CertRegion      string
 }
 
-// cdnClient adapts the Alibaba Cloud SDK client to the context-aware cdnAPI
-// interface. Both calls are bounded by the configured connect and read
-// timeouts and abort when the deploy request is canceled.
-type cdnClient struct {
-	client *cdn.Client
+func (c aliyunConfig) Domains() []string { return c.CDNDomains }
+
+// aliyunProvider implements the provider interface with the stdlib Aliyun RPC
+// client. newDoer is a test seam; production uses a fresh HTTP client per
+// deploy operation.
+type aliyunProvider struct {
+	newDoer func() httpDoer
 }
 
-func (c cdnClient) SetCdnDomainSSLCertificate(ctx context.Context, req *cdn.SetCdnDomainSSLCertificateRequest) (*cdn.SetCdnDomainSSLCertificateResponse, error) {
-	return c.client.SetCdnDomainSSLCertificateWithContext(ctx, req, &dara.RuntimeOptions{})
+func newAliyunProvider() *aliyunProvider {
+	return &aliyunProvider{newDoer: newHTTPDoer}
 }
 
-func (c cdnClient) DescribeCdnDomainDetail(ctx context.Context, req *cdn.DescribeCdnDomainDetailRequest) (*cdn.DescribeCdnDomainDetailResponse, error) {
-	return c.client.DescribeCdnDomainDetailWithContext(ctx, req, &dara.RuntimeOptions{})
-}
+func (p *aliyunProvider) Kind() string  { return targetKind }
+func (p *aliyunProvider) Label() string { return providerLabel }
 
-func newCDNClient(cfg config) (cdnAPI, error) {
-	client, err := cdn.NewClient(&openapiutil.Config{
-		AccessKeyId:     tea.String(cfg.AccessKeyID),
-		AccessKeySecret: tea.String(cfg.AccessKeySecret),
-		Endpoint:        tea.String(endpointForRegion(cfg.CertRegion)),
-		ConnectTimeout:  tea.Int(10000),
-		ReadTimeout:     tea.Int(30000),
-	})
+func (p *aliyunProvider) ParseConfig(values map[string]string) (providerConfig, error) {
+	cfg, err := parseConfig(values)
 	if err != nil {
 		return nil, err
 	}
-	return cdnClient{client: client}, nil
+	return cfg, nil
+}
+
+// parseConfig reads the Aliyun target form values, applies defaults, and
+// rejects bad input with sdk.InvalidConfig naming the offending field.
+func parseConfig(values map[string]string) (aliyunConfig, error) {
+	cfg := aliyunConfig{
+		AccessKeyID:     strings.TrimSpace(values[fieldAccessKeyID]),
+		AccessKeySecret: strings.TrimSpace(values[fieldAccessKeySecret]),
+		CertRegion:      strings.TrimSpace(values[fieldCertRegion]),
+	}
+
+	if cfg.AccessKeyID == "" {
+		return aliyunConfig{}, sdk.InvalidConfig(fieldAccessKeyID, "AccessKey ID is required")
+	}
+	if cfg.AccessKeySecret == "" {
+		return aliyunConfig{}, sdk.InvalidConfig(fieldAccessKeySecret, "AccessKey Secret is required")
+	}
+
+	domains, err := parseCDNDomains(values[fieldCDNDomain])
+	if err != nil {
+		return aliyunConfig{}, err
+	}
+	cfg.CDNDomains = domains
+
+	if cfg.CertRegion == "" {
+		cfg.CertRegion = regionDefault
+	}
+	switch cfg.CertRegion {
+	case regionDefault, regionInternational:
+	default:
+		return aliyunConfig{}, sdk.InvalidConfig(fieldCertRegion,
+			"Certificate region must be empty, cn-hangzhou or ap-southeast-1")
+	}
+
+	return cfg, nil
+}
+
+func (p *aliyunProvider) newClient(cfg aliyunConfig) *aliyunClient {
+	newDoer := p.newDoer
+	if newDoer == nil {
+		newDoer = newHTTPDoer
+	}
+	return newAliyunClient(cfg.AccessKeyID, cfg.AccessKeySecret, cfg.CertRegion, newDoer())
+}
+
+func (p *aliyunProvider) DryRun(ctx context.Context, cfg providerConfig) (deployResult, error) {
+	c, ok := cfg.(aliyunConfig)
+	if !ok {
+		return deployResult{}, sdk.Internal("internal provider configuration mismatch")
+	}
+
+	client := p.newClient(c)
+	var result deployResult
+	for i, domain := range c.CDNDomains {
+		if ctx.Err() != nil {
+			return deployResult{}, errDeployCanceled
+		}
+		detail, err := client.describeCdnDomainDetail(ctx, domain)
+		if err != nil {
+			if ctx.Err() != nil {
+				return deployResult{}, errDeployCanceled
+			}
+			return deployResult{}, &domainFailure{entry: i + 1, err: aliyunFailure(err, c.AccessKeyID)}
+		}
+		if ctx.Err() != nil {
+			return deployResult{}, errDeployCanceled
+		}
+		if detail == nil || detail.model == nil {
+			return deployResult{}, sdk.Internal("Aliyun CDN returned an empty domain detail response")
+		}
+		if i == 0 {
+			result.requestID = detail.requestID
+			result.sslStatus = detail.model.serverCertificateStatus
+			result.domainStatus = detail.model.domainStatus
+		}
+	}
+	return result, nil
+}
+
+func (p *aliyunProvider) Push(ctx context.Context, cfg providerConfig, cert sdk.DeployCertificate) (deployResult, error) {
+	c, ok := cfg.(aliyunConfig)
+	if !ok {
+		return deployResult{}, sdk.Internal("internal provider configuration mismatch")
+	}
+
+	client := p.newClient(c)
+	chain := fullChainPEM(cert)
+	var result deployResult
+	for i, domain := range c.CDNDomains {
+		if ctx.Err() != nil {
+			return deployResult{}, errDeployCanceled
+		}
+		requestID, err := client.setCdnDomainSSLCertificate(ctx, domain, chain, cert.PrivateKeyPEM)
+		if err != nil {
+			if ctx.Err() != nil {
+				return deployResult{}, errDeployCanceled
+			}
+			return deployResult{}, &domainFailure{entry: i + 1, err: aliyunFailure(err, c.AccessKeyID)}
+		}
+		if ctx.Err() != nil {
+			return deployResult{}, errDeployCanceled
+		}
+		if i == 0 {
+			result.requestID = requestID
+		}
+	}
+	return result, nil
 }
 
 type aliyunErrorInfo struct {
 	code       string
-	message    string
 	statusCode int
+	requestID  string
 }
 
-// describeAliyunError extracts the fields of the two error types the Aliyun
-// SDK can return without calling Error(), whose text spans several lines.
-func describeAliyunError(err error) aliyunErrorInfo {
-	var daraErr *dara.SDKError
-	if errors.As(err, &daraErr) {
-		message := tea.StringValue(daraErr.Message)
-		if message == "" {
-			message = tea.StringValue(daraErr.Description)
-		}
-		code := tea.StringValue(daraErr.Code)
-		if code == "" {
-			code = tea.StringValue(daraErr.Name)
-		}
-		if message == "" {
-			message = err.Error()
-		}
-		return aliyunErrorInfo{
-			code:       code,
-			message:    message,
-			statusCode: tea.IntValue(daraErr.StatusCode),
-		}
-	}
-
-	var teaErr *tea.SDKError
-	if errors.As(err, &teaErr) {
-		message := tea.StringValue(teaErr.Message)
-		if message == "" {
-			message = tea.StringValue(teaErr.Description)
-		}
-		if message == "" {
-			message = err.Error()
-		}
-		return aliyunErrorInfo{
-			code:       tea.StringValue(teaErr.Code),
-			message:    message,
-			statusCode: tea.IntValue(teaErr.StatusCode),
-		}
-	}
-
-	return aliyunErrorInfo{message: err.Error()}
-}
-
-// aliyunFailure turns an SDK or transport error into a JSON-RPC error. It
-// never copies the remote message, a credential, the private key or the
-// certificate into the message it returns: the remote text may echo request
-// values, and every config value of a cert.deploy target is a secret.
-func aliyunFailure(err error, cfg config) error {
+// aliyunFailure turns a client error into a JSON-RPC error. It never copies
+// the remote message, a credential, the private key, a certificate, a domain
+// or any other config value into the text it returns.
+func aliyunFailure(err error, accessKeyID string) error {
 	if err == nil {
 		return nil
 	}
 
-	info := describeAliyunError(err)
+	info := aliyunErrorInfo{}
+	var apiErr *aliyunAPIError
+	if errors.As(err, &apiErr) {
+		info.code = apiErr.Code
+		info.statusCode = apiErr.HTTPStatus
+		info.requestID = apiErr.RequestID
+	}
+
 	code := strings.ToLower(safeCode(info.code))
-	remoteText := strings.ToLower(strings.TrimSpace(info.message))
-	sdk.Warnf("Aliyun CDN request failed code=%s status=%d ak_id=%s",
-		safeCode(info.code), info.statusCode, sdk.Redact(cfg.AccessKeyID))
+	sdk.Warnf("Aliyun CDN request failed provider=%s code=%s status=%d ak_id=%s",
+		targetKind, safeCode(info.code), info.statusCode, sdk.Redact(accessKeyID))
 
 	switch {
 	case containsAny(code, "invalidaccesskeysecret", "accesskeysecret", "accesskeysecretnotfound"):
 		return sdk.InvalidConfig(fieldAccessKeySecret, credentialErrorMessage(fieldAccessKeySecret, info.code))
 	case containsAny(code, "invalidaccesskeyid", "accesskeyidnotfound", "invalidaccesskey"):
 		return sdk.InvalidConfig(fieldAccessKeyID, credentialErrorMessage(fieldAccessKeyID, info.code))
-	case containsAny(code, "signaturedoesnotmatch", "signaturemismatch", "invalidsecuritytoken"):
+	case containsAny(code, "signaturedoesnotmatch", "signaturemismatch", "securitytoken"):
 		return sdk.InvalidConfig(fieldAccessKeySecret, credentialErrorMessage(fieldAccessKeySecret, info.code))
 	case containsAny(code, "nopermission", "forbidden") || codeHasRAMToken(info.code):
 		return sdk.InvalidConfig(fieldAccessKeyID, credentialErrorMessage(fieldAccessKeyID, info.code))
-	case strings.Contains(code, "domain"):
-		return sdk.InvalidConfig(fieldCDNDomain, domainErrorMessage(info.code))
 	}
 
-	// A server-side failure is retryable. Do not reclassify it from remote text.
+	// A server-side failure is retryable and is never reclassified from the
+	// remote message text.
 	if info.statusCode >= 500 {
 		return sdk.Internal(remoteFailureMessage(info))
 	}
 
-	// The error code did not identify the field. Fall back to the HTTP status
-	// and, for client errors only, the remote text. The text is inspected only
-	// to choose a field and is never returned or logged.
-	status := info.statusCode
+	if strings.Contains(code, "domain") {
+		return sdk.InvalidConfig(fieldCDNDomain, domainErrorMessage(info.code))
+	}
+
 	switch {
-	case status == 401 || status == 403:
+	case info.statusCode == 401 || info.statusCode == 403:
 		return sdk.InvalidConfig(fieldAccessKeyID, credentialErrorMessage(fieldAccessKeyID, info.code))
-	case status >= 400 && status < 500:
-		switch {
-		case signatureLike(remoteText):
-			return sdk.InvalidConfig(fieldAccessKeySecret, credentialErrorMessage(fieldAccessKeySecret, info.code))
-		case containsAny(remoteText, "accesskey", "access key"):
-			return sdk.InvalidConfig(fieldAccessKeyID, credentialErrorMessage(fieldAccessKeyID, info.code))
-		case strings.Contains(remoteText, "domain") || strings.Contains(info.message, "加速域名"):
-			return sdk.InvalidConfig(fieldCDNDomain, domainErrorMessage(info.code))
-		}
+	case info.statusCode >= 400 && info.statusCode < 500:
+		return sdk.Internal(remoteFailureMessage(info))
 	}
 
 	return sdk.Internal(remoteFailureMessage(info))
@@ -163,17 +229,6 @@ func codeHasRAMToken(code string) bool {
 		}
 	}
 	return false
-}
-
-func signatureLike(haystack string) bool {
-	return containsAny(haystack,
-		"signature",
-		"accesskeysecret",
-		"access key secret",
-		"invalidsecuritytoken",
-		"securitytoken",
-		"security token",
-	)
 }
 
 func containsAny(s string, parts ...string) bool {

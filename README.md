@@ -1,12 +1,14 @@
-# 阿里云 CDN 证书部署（Nginx UI 插件）
+# CDN 证书部署（Nginx UI 插件）
 
-插件 ID：`io.github.limuhua.aliyun-cdn-cert`  
-版本：`1.1.0`  
+插件 ID：`io.github.limuhua.cdn-cert`  
+版本：`2.0.0`  
 能力：`cert.deploy`（目标类型 `aliyun-cdn`）  
 作者：LiMuhua  
 许可证：MIT
 
-本插件把 Nginx UI 签发或续期的证书推送到阿里云 CDN 加速域名。一个部署目标可以填写 1 到 100 个 CDN 域名，插件会把同一份证书串行推送到每个域名。用户先在 Nginx UI 的证书部署目标里填写 AccessKey 和 CDN 域名列表，再把目标绑定到某个证书或全部证书。之后每次绑定证书签发、续期或手动推送时，Nginx UI 都会启动插件进程并调用 `deploy.push`，插件随后对每个域名调用阿里云 `SetCdnDomainSSLCertificate` 上传证书和私钥。
+本插件把 Nginx UI 签发或续期的证书推送到 CDN 加速域名。v2.0.0 起采用通用 CDN provider 架构；当前已实测的目标是阿里云 CDN，其他厂商为实验性适配。一个部署目标可以填写 1 到 100 个 CDN 域名，插件会把同一份证书串行推送到每个域名。用户先在 Nginx UI 的证书部署目标里填写 AccessKey 和 CDN 域名列表，再把目标绑定到某个证书或全部证书。之后每次绑定证书签发、续期或手动推送时，Nginx UI 都会启动插件进程并调用 `deploy.push`，插件随后对每个域名调用阿里云 `SetCdnDomainSSLCertificate` 上传证书和私钥。
+
+> 升级提示：v2.0.0 使用新的插件 ID，并在 manifest 中声明与旧 ID `io.github.limuhua.aliyun-cdn-cert` 冲突。安装或启用前请先停用并卸载旧插件；目标代码 `aliyun-cdn` 和既有配置键保持不变，便于迁移。
 
 插件是真正按 Nginx UI v3 插件协议实现的静态 Go 程序，不是脚本：
 
@@ -29,14 +31,14 @@
 未签名包会被 Nginx UI 默认拒绝，需要先在测试或受控实例上开启开发者模式：
 
 1. 打开 **Preferences（偏好设置）> Plugins（插件）> Developer Mode（开发者模式）**。
-2. 打开 **Plugins > Install plugin**，上传 `io.github.limuhua.aliyun-cdn-cert-1.1.0.tar.gz`。
+2. 打开 **Plugins > Install plugin**，上传 `io.github.limuhua.cdn-cert-2.0.0.tar.gz`。
 3. 审阅权限列表，批准 `cert.deploy` 和 `network`。
 4. 安装完成后启用插件。
 
 也可以使用命令行：
 
 ```bash
-nginx-ui plugin install ./release/io.github.limuhua.aliyun-cdn-cert-1.1.0.tar.gz --enable --approve-permissions
+nginx-ui plugin install ./release/io.github.limuhua.cdn-cert-2.0.0.tar.gz --enable --approve-permissions
 ```
 
 ### 签名包（community，需要 Trusted Publishers）
@@ -45,7 +47,7 @@ nginx-ui plugin install ./release/io.github.limuhua.aliyun-cdn-cert-1.1.0.tar.gz
 
 ```bash
 KEY_DIR=/path/outside/repo bash sign.sh
-nginx-ui plugin install ./release/signed/io.github.limuhua.aliyun-cdn-cert-1.1.0.tar.gz --enable --approve-permissions
+nginx-ui plugin install ./release/signed/io.github.limuhua.cdn-cert-2.0.0.tar.gz --enable --approve-permissions
 ```
 
 `sign.sh` 在未签名包不存在时会先运行 `bash pack.sh`，然后用 `plugin pack ./package ... --key "$KEY_DIR_ABS/signing.key" --signer "$SIGNER_DIR_ABS"` 签名，输出到 `release/signed/<id>-<version>.tar.gz` 和同名 `.sha256`（basename 与 manifest 一致）。签名包会额外包含 `plugin.signer`、`plugin.signer.minisig`、`plugin.sums`、`plugin.sums.minisig`。
@@ -62,7 +64,7 @@ nginx-ui plugin install ./release/signed/io.github.limuhua.aliyun-cdn-cert-1.1.0
 | --- | --- | --- | --- |
 | AccessKey ID | `access_key_id` | 是 | 阿里云 AccessKey ID。插件按 `secret: true` 声明，Nginx UI 加密存储并在界面遮罩。 |
 | AccessKey Secret | `access_key_secret` | 是 | AccessKey 对应的 Secret。只用于调用阿里云 API，不写入日志或返回消息。 |
-| CDN 加速域名（可多个） | `cdn_domain` | 是 | textarea，1–100 个。每行一个，也可用英文逗号、分号、空格或中文逗号 `，`、分号 `；`、顿号 `、` 分隔。每个都必须是裸主机名，例如 `cdn.example.com`；不能带协议、路径、端口或通配符，也不能是 IP 字面量。全部域名都必须被证书覆盖。 |
+| CDN 加速域名 | `cdn_domain` | 是 | textarea，1–100 个。每行一个，也可用英文逗号、分号、空格或中文逗号 `，`、分号 `；`、顿号 `、` 分隔。每个都必须是裸主机名，例如 `cdn.example.com`；不能带协议、路径、端口或通配符，也不能是 IP 字面量。全部域名都必须被证书覆盖。 |
 | 证书区域 | `cert_region` | 否 | 留空或 `cn-hangzhou` 使用国内站端点；`ap-southeast-1` 使用国际站端点 `cdn.ap-southeast-1.aliyuncs.com`。 |
 
 保存后把该目标绑定到证书或“全部证书”。绑定证书签发或续期时，Nginx UI 会自动推送；也可以手动触发推送或试运行。
@@ -146,7 +148,7 @@ Nginx UI 不强制限制插件的网络访问；`network_hosts` 只是向安装�
 
    ```bash
    nginx-ui plugin lint ./package
-   nginx-ui plugin lint ./release/io.github.limuhua.aliyun-cdn-cert-1.1.0.tar.gz
+   nginx-ui plugin lint ./release/io.github.limuhua.cdn-cert-2.0.0.tar.gz
    ```
 
    `plugin lint` 检查清单、可执行文件、README/LICENSE 和包结构；可以选做 `nginx-ui plugin conformance`，它会在本机运行插件并检查空配置的 `deploy.validate` / `deploy.push` dry-run 行为，不会访问真实阿里云。
@@ -189,8 +191,8 @@ bash pack.sh
 脚本从 `plugin.json` 读取 `id` 和 `version`，组装 `package/`（根目录为 `plugin.json`、`README.md`、`LICENSE` 和 `dist/`），生成：
 
 ```text
-release/io.github.limuhua.aliyun-cdn-cert-1.1.0.tar.gz
-release/io.github.limuhua.aliyun-cdn-cert-1.1.0.tar.gz.sha256
+release/io.github.limuhua.cdn-cert-2.0.0.tar.gz
+release/io.github.limuhua.cdn-cert-2.0.0.tar.gz.sha256
 ```
 
 tar 使用显式文件列表，不产生 `./` 前缀、绝对路径、`..`、符号链接或硬链接；打包后会自检并打印 sha256。归档总大小远低于 Nginx UI 的 256 MiB 限制。未签名包共 12 个条目；签名包会额外包含 `plugin.signer`、`plugin.signer.minisig`、`plugin.sums`、`plugin.sums.minisig`。
@@ -237,7 +239,7 @@ KEY_DIR=/path/outside/repo bash sign.sh
 
 ## 安全说明
 
-- 插件不把证书或私钥写入磁盘、KV 存储或 Nginx UI 数据目录；私钥只在本次 `deploy.push` 的内存中出现，并直接交给阿里云 SDK。
+- 插件不把证书或私钥写入磁盘、KV 存储或 Nginx UI 数据目录；私钥只在本次 `deploy.push` 的内存中出现，并通过 HTTPS 表单正文直接发送给阿里云 CDN。
 - 插件只访问本次配置指定的 CDN 域名列表对应的阿里云 API，不向其他服务发送数据。
 - Nginx UI 负责加密存储 `secret: true` 的字段；插件收到的是解密后的字符串。请限制 Nginx UI 配置目录和备份的访问权限。
 - 再次强调：插件进程与 Nginx UI 同权限运行，没有操作系统级沙箱。请只安装可信来源、最好已签名的插件包。

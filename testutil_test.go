@@ -1,21 +1,23 @@
 package main
 
 import (
-	"context"
+	"bytes"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"io"
 	"math/big"
+	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
 
-	cdn "github.com/alibabacloud-go/cdn-20180510/v10/client"
-	"github.com/alibabacloud-go/tea/tea"
 	sdk "github.com/nginxui/plugin-sdk-go"
 	"github.com/nginxui/plugin-sdk-go/protocol"
 )
@@ -37,7 +39,7 @@ func makeTestCertificate(t *testing.T, dnsNames []string) testCert {
 	}
 	caTemplate := &x509.Certificate{
 		SerialNumber:          big.NewInt(1000),
-		Subject:               pkix.Name{CommonName: "Nginx UI Aliyun CDN Test CA"},
+		Subject:               pkix.Name{CommonName: "Nginx UI CDN Test CA"},
 		NotBefore:             now.Add(-time.Hour),
 		NotAfter:              now.Add(48 * time.Hour),
 		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageDigitalSignature,
@@ -130,83 +132,112 @@ func deployRequest(cfg map[string]string, cert testCert, dryRun bool) sdk.Deploy
 	}
 }
 
+// apiCall is one captured HTTP request. Tests inspect the form body, which is
+// where the client must put every API parameter, including the private key.
+type apiCall struct {
+	action string
+	method string
+	form   url.Values
+	url    *url.URL
+	header http.Header
+}
+
+// fakeCDN is a network-free httpDoer. Responses are selected by 1-based call
+// index; an unset entry returns an empty JSON object.
 type fakeCDN struct {
-	describeCalls int
-	setCalls      int
-
-	describeReq   *cdn.DescribeCdnDomainDetailRequest
-	setReq        *cdn.SetCdnDomainSSLCertificateRequest
-	describeReqs  []*cdn.DescribeCdnDomainDetailRequest
-	setReqs       []*cdn.SetCdnDomainSSLCertificateRequest
-	describeResp  *cdn.DescribeCdnDomainDetailResponse
-	setResp       *cdn.SetCdnDomainSSLCertificateResponse
-	describeResps []*cdn.DescribeCdnDomainDetailResponse
-	setResps      []*cdn.SetCdnDomainSSLCertificateResponse
-	describeErr   error
-	setErr        error
-	describeErrAt map[int]error
-	setErrAt      map[int]error
-
-	describeHook func(context.Context)
-	setHook      func(context.Context)
+	calls     []apiCall
+	responses []*http.Response
+	errAt     map[int]error
+	hook      func(call int)
 }
 
-func (f *fakeCDN) DescribeCdnDomainDetail(ctx context.Context, req *cdn.DescribeCdnDomainDetailRequest) (*cdn.DescribeCdnDomainDetailResponse, error) {
-	f.describeCalls++
-	f.describeReq = req
-	f.describeReqs = append(f.describeReqs, req)
-	if f.describeHook != nil {
-		f.describeHook(ctx)
-	}
-	if err := f.describeErrAt[f.describeCalls]; err != nil {
+func (f *fakeCDN) Do(req *http.Request) (*http.Response, error) {
+	if err := req.Context().Err(); err != nil {
 		return nil, err
 	}
-	if f.describeCalls <= len(f.describeResps) {
-		return f.describeResps[f.describeCalls-1], f.describeErr
+
+	var raw []byte
+	if req.Body != nil {
+		defer req.Body.Close()
+		var err error
+		raw, err = io.ReadAll(req.Body)
+		if err != nil {
+			return nil, err
+		}
 	}
-	return f.describeResp, f.describeErr
+	form, err := url.ParseQuery(string(raw))
+	if err != nil {
+		return nil, err
+	}
+
+	f.calls = append(f.calls, apiCall{
+		action: form.Get("Action"),
+		method: req.Method,
+		form:   form,
+		url:    req.URL,
+		header: req.Header.Clone(),
+	})
+	call := len(f.calls)
+	if f.hook != nil {
+		f.hook(call)
+	}
+	if err := f.errAt[call]; err != nil {
+		return nil, err
+	}
+	if call <= len(f.responses) && f.responses[call-1] != nil {
+		return f.responses[call-1], nil
+	}
+	return jsonResponse(http.StatusOK, map[string]any{}), nil
 }
 
-func (f *fakeCDN) SetCdnDomainSSLCertificate(ctx context.Context, req *cdn.SetCdnDomainSSLCertificateRequest) (*cdn.SetCdnDomainSSLCertificateResponse, error) {
-	f.setCalls++
-	f.setReq = req
-	f.setReqs = append(f.setReqs, req)
-	if f.setHook != nil {
-		f.setHook(ctx)
+func jsonResponse(status int, value any) *http.Response {
+	raw, err := json.Marshal(value)
+	if err != nil {
+		panic(err)
 	}
-	if err := f.setErrAt[f.setCalls]; err != nil {
-		return nil, err
+	return &http.Response{
+		StatusCode: status,
+		Status:     http.StatusText(status),
+		Header:     http.Header{"Content-Type": []string{"application/json"}},
+		Body:       io.NopCloser(bytes.NewReader(raw)),
 	}
-	if f.setCalls <= len(f.setResps) {
-		return f.setResps[f.setCalls-1], f.setErr
+}
+
+func emptyResponse(status int) *http.Response {
+	return &http.Response{
+		StatusCode: status,
+		Status:     http.StatusText(status),
+		Header:     http.Header{"Content-Type": []string{"application/json"}},
+		Body:       io.NopCloser(strings.NewReader("")),
 	}
-	return f.setResp, f.setErr
+}
+
+func describeResponse(requestID, sslStatus, domainStatus string) *http.Response {
+	return jsonResponse(http.StatusOK, map[string]any{
+		"RequestId": requestID,
+		"GetDomainDetailModel": map[string]any{
+			"ServerCertificateStatus": sslStatus,
+			"DomainStatus":            domainStatus,
+		},
+	})
+}
+
+func setResponse(requestID string) *http.Response {
+	return jsonResponse(http.StatusOK, map[string]any{"RequestId": requestID})
+}
+
+func errorResponse(status int, code, message, requestID string) *http.Response {
+	return jsonResponse(status, map[string]any{
+		"RequestId": requestID,
+		"Code":      code,
+		"Message":   message,
+		"HostId":    "cdn.aliyuncs.com",
+	})
 }
 
 func handlerWith(fake *fakeCDN) *deployHandler {
-	return &deployHandler{
-		newClient: func(config) (cdnAPI, error) {
-			return fake, nil
-		},
-	}
-}
-
-func describeResponse(requestID, domain, sslStatus string) *cdn.DescribeCdnDomainDetailResponse {
-	return &cdn.DescribeCdnDomainDetailResponse{
-		Body: &cdn.DescribeCdnDomainDetailResponseBody{
-			RequestId: tea.String(requestID),
-			GetDomainDetailModel: &cdn.DescribeCdnDomainDetailResponseBodyGetDomainDetailModel{
-				DomainName:              tea.String(domain),
-				ServerCertificateStatus: tea.String(sslStatus),
-			},
-		},
-	}
-}
-
-func setResponse(requestID string) *cdn.SetCdnDomainSSLCertificateResponse {
-	return &cdn.SetCdnDomainSSLCertificateResponse{
-		Body: &cdn.SetCdnDomainSSLCertificateResponseBody{RequestId: tea.String(requestID)},
-	}
+	p := &aliyunProvider{newDoer: func() httpDoer { return fake }}
+	return &deployHandler{providers: providerRegistry{p.Kind(): p}}
 }
 
 func assertInvalidConfigError(t *testing.T, err error, field string) {
@@ -251,4 +282,7 @@ func assertNoSecrets(t *testing.T, text string, secrets ...string) {
 var (
 	_ sdk.DeployHandler   = (*deployHandler)(nil)
 	_ sdk.DeployValidator = (*deployHandler)(nil)
+	_ provider            = (*aliyunProvider)(nil)
+	_ providerConfig      = aliyunConfig{}
+	_ httpDoer            = (*fakeCDN)(nil)
 )
