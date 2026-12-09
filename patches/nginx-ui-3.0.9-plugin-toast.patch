@@ -1,0 +1,21 @@
+diff --git a/app/src/lib/http/error.ts b/app/src/lib/http/error.ts
+index bd4057a..014090c 100644
+--- a/app/src/lib/http/error.ts
++++ b/app/src/lib/http/error.ts
+@@ -1,3 +1,4 @@
++import { message } from 'antdv-next'
+ import type { CosyError, CosyErrorRecord } from './types'
+ 
+ const errors: Record<string, CosyErrorRecord> = {}
+@@ -67,8 +68,9 @@ export function useMessageDedupe(interval = 5000): MessageDedupe {
+       if (!lastMessages.has(content) || (now - (lastMessages.get(content) || 0)) > interval) {
+         lastMessages.set(content, now)
+ 
+-        // Use global App context with fallback
+-        const { message } = useGlobalApp()
++        // Use the static message instance so plugin errors and host error
++        // notifications share one holder and stack instead of replacing each
++        // other.
+         message.error(content, duration)
+       }
+     },
