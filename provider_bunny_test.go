@@ -310,6 +310,64 @@ func TestBunnyMapsErrors(t *testing.T) {
 	}
 }
 
+func TestBunnyHostnameMutation404Mapping(t *testing.T) {
+	cert := makeTestCertificate(t, []string{"a.example.com", "b.example.com"})
+	values := bunnyValues()
+	values[fieldCDNDomain] = "a.example.com,b.example.com"
+
+	cases := []struct {
+		name      string
+		responses []*http.Response
+		wantField string
+		annotated bool
+	}{
+		{
+			name: "addHostname 404 with hostname field",
+			responses: []*http.Response{
+				bunnyPullZoneResponse("req-refresh", []string{}, false),
+				bunnyErrorResponse(http.StatusNotFound, "req-hostname", "NotFound", "remote-marker", "Hostname"),
+			},
+			wantField: fieldCDNDomain,
+			annotated: true,
+		},
+		{
+			name: "addCertificate 404 with hostname message",
+			responses: []*http.Response{
+				bunnyPullZoneResponse("req-refresh", []string{"a.example.com"}, false),
+				bunnyErrorResponse(http.StatusNotFound, "req-cert", "NotFound", "Hostname not found: remote-marker", ""),
+			},
+			wantField: fieldCDNDomain,
+			annotated: true,
+		},
+		{
+			name: "hostname mutation 404 without hostname hint",
+			responses: []*http.Response{
+				bunnyPullZoneResponse("req-refresh", []string{"a.example.com"}, false),
+				bunnyErrorResponse(http.StatusNotFound, "req-zone", "NotFound", "remote-marker", ""),
+			},
+			wantField: fieldBunnyPullZoneID,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			fake := &fakeJSONCDN{responses: tc.responses}
+			handler := handlerForProvider(&bunnyProvider{newDoer: func() httpDoer { return fake }})
+
+			_, err := handler.Push(context.Background(), deployRequestForKind(bunnyTargetKind, values, cert, false))
+			assertInvalidConfigError(t, err, tc.wantField)
+			if strings.Contains(err.Error(), "entry ") != tc.annotated {
+				t.Fatalf("domain entry annotation = %t, want %t", !tc.annotated, tc.annotated)
+			}
+			if strings.Contains(err.Error(), "remote-marker") || strings.Contains(err.Error(), values[fieldCDNDomain]) {
+				t.Fatalf("error leaked remote text or the domain")
+			}
+			assertNoSecrets(t, err.Error(), bunnyTestAPIKey, bunnyTestPullZoneID,
+				values[fieldCDNDomain], cert.keyPEM, cert.certPEM, cert.chainPEM)
+		})
+	}
+}
+
 func TestBunnyTransportErrorIsInternalAndRedacted(t *testing.T) {
 	cert := makeTestCertificate(t, []string{"cdn.example.com"})
 	values := bunnyValues()

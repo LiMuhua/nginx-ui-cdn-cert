@@ -64,7 +64,8 @@ func readAPIResponse(resp *http.Response) ([]byte, error) {
 // safeRequestID keeps a server request id only when it has a short,
 // identifier-safe shape. Request ids end up in logs and user messages, so a
 // response that tries to smuggle a domain, credential or remote text through
-// the id is replaced with an empty string.
+// the id is replaced with an empty string. Only [A-Za-z0-9_-] is accepted; a
+// dot or colon is rejected so the id can never look like a hostname or URL.
 func safeRequestID(value string) string {
 	value = strings.TrimSpace(value)
 	if value == "" || len(value) > 64 {
@@ -73,7 +74,7 @@ func safeRequestID(value string) string {
 	for i := 0; i < len(value); i++ {
 		c := value[i]
 		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
-			(c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.' || c == ':' {
+			(c >= '0' && c <= '9') || c == '-' || c == '_' {
 			continue
 		}
 		return ""

@@ -563,8 +563,8 @@ func qiniuFailure(err error, accessKey string) (error, bool) {
 		info.kind = qiniuErrorCertificate
 	}
 
-	sdk.Warnf("Qiniu CDN request failed provider=%s code=%s status=%d access_key=%s request_id=%s",
-		qiniuTargetKind, safeCode(info.code), info.statusCode, sdk.Redact(accessKey), info.requestID)
+	sdk.Warnf("Qiniu CDN request failed provider=%s code=%s status=%d request_id=%s",
+		qiniuTargetKind, safeCode(info.code), info.statusCode, info.requestID)
 
 	if errors.Is(err, errQiniuMissingCertID) {
 		return sdk.Internal("Qiniu CDN did not return a usable certificate id after the upload"), false

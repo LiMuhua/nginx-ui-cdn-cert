@@ -140,7 +140,7 @@ func (c *aliyunClient) setCdnDomainSSLCertificate(ctx context.Context, domain, c
 	if err := json.Unmarshal(raw, &body); err != nil {
 		return "", errAliyunUnreadable
 	}
-	return body.RequestID, nil
+	return safeRequestID(body.RequestID), nil
 }
 
 func (c *aliyunClient) describeCdnDomainDetail(ctx context.Context, domain string) (*domainDetail, error) {
@@ -166,7 +166,7 @@ func (c *aliyunClient) describeCdnDomainDetail(ctx context.Context, domain strin
 	if err := json.Unmarshal(raw, &body); err != nil {
 		return nil, errAliyunUnreadable
 	}
-	detail.requestID = body.RequestID
+	detail.requestID = safeRequestID(body.RequestID)
 	if body.GetDomainDetailModel != nil {
 		detail.model = &domainDetailModel{
 			serverCertificateStatus: body.GetDomainDetailModel.ServerCertificateStatus,
@@ -197,11 +197,15 @@ func (c *aliyunClient) call(ctx context.Context, action string, actionParams map
 	params["AccessKeyId"] = c.accessKeyID
 	params["SignatureMethod"] = "HMAC-SHA1"
 	params["SignatureVersion"] = "1.0"
-	params["SignatureNonce"] = nonce()
-	params["Timestamp"] = time.Now().UTC().Format(aliyunTimestampLayout)
-	if c.certRegion != "" {
-		params["CertRegion"] = c.certRegion
+	signatureNonce, err := nonce()
+	if err != nil {
+		return nil, errors.New("Aliyun CDN request could not be signed")
 	}
+	params["SignatureNonce"] = signatureNonce
+	params["Timestamp"] = time.Now().UTC().Format(aliyunTimestampLayout)
+	// CertRegion only selects the endpoint. Aliyun rejects CertRegion on the
+	// CDN RPC actions used here, so it must never enter the signed parameter
+	// map.
 	params["Signature"] = rpcSignature(http.MethodPost, params, c.accessKeySecret)
 
 	form := make(url.Values, len(params))
@@ -264,7 +268,7 @@ func (c *aliyunClient) call(ctx context.Context, action string, actionParams map
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 || envelope.Code != "" {
 		return nil, &aliyunAPIError{
 			Code:       envelope.Code,
-			RequestID:  envelope.RequestID,
+			RequestID:  safeRequestID(envelope.RequestID),
 			HTTPStatus: resp.StatusCode,
 		}
 	}
@@ -274,12 +278,15 @@ func (c *aliyunClient) call(ctx context.Context, action string, actionParams map
 	return raw, nil
 }
 
-func nonce() string {
+// nonce returns a 128-bit hex signature nonce. A crypto/rand failure propagates
+// so the caller can fail the request instead of falling back to a predictable
+// timestamp.
+func nonce() (string, error) {
 	b := make([]byte, 16)
 	if _, err := rand.Read(b); err != nil {
-		return fmt.Sprintf("%d", time.Now().UnixNano())
+		return "", errors.New("crypto/rand failed")
 	}
-	return hex.EncodeToString(b)
+	return hex.EncodeToString(b), nil
 }
 
 // rpcSignature implements Aliyun RPC signature version 1.0:

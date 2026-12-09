@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -143,12 +144,21 @@ func TestUCloudDryRunPagesAndFindsDomains(t *testing.T) {
 		if got := call.form.Get("Limit"); got != "100" {
 			t.Fatalf("page %d Limit = %q, want 100", i+1, got)
 		}
+		if got := call.form.Get("PageSize"); got != "100" {
+			t.Fatalf("page %d PageSize = %q, want 100", i+1, got)
+		}
+		if got := call.form.Get("PageIndex"); got != strconv.Itoa(i+1) {
+			t.Fatalf("page %d PageIndex = %q", i+1, got)
+		}
 	}
 	if got := fake.calls[0].form.Get("Offset"); got != "0" {
 		t.Fatalf("first Offset = %q, want 0", got)
 	}
 	if got := fake.calls[1].form.Get("Offset"); got != "100" {
 		t.Fatalf("second Offset = %q, want 100", got)
+	}
+	if got := fake.calls[1].form.Get("PageIndex"); got != "2" {
+		t.Fatalf("second PageIndex = %q, want 2", got)
 	}
 	for _, call := range fake.calls {
 		assertUCloudFormSignature(t, call)

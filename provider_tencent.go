@@ -113,12 +113,13 @@ func (p *tencentProvider) DryRun(ctx context.Context, cfg providerConfig) (deplo
 		if ctx.Err() != nil {
 			return deployResult{}, errDeployCanceled
 		}
-		if len(detail.domains) == 0 {
+		match, found := detail.find(domain)
+		if !found {
 			return deployResult{}, &domainFailure{entry: i + 1, err: tencentMissingDomainFailure()}
 		}
 		if i == 0 {
 			result.requestID = detail.requestID
-			result.sslStatus = tencentHTTPSStatus(detail.domains[0].https)
+			result.sslStatus = tencentHTTPSStatus(match.https)
 		}
 	}
 	return result, nil
@@ -153,11 +154,12 @@ func (p *tencentProvider) Push(ctx context.Context, cfg providerConfig, cert sdk
 		if ctx.Err() != nil {
 			return deployResult{}, errDeployCanceled
 		}
-		if len(detail.domains) == 0 {
+		match, found := detail.find(domain)
+		if !found {
 			return deployResult{}, &domainFailure{entry: i + 1, err: tencentMissingDomainFailure()}
 		}
 
-		https, err := tencentHTTPSForUpdate(detail.domains[0].https, chain, cert.PrivateKeyPEM)
+		https, err := tencentHTTPSForUpdate(match.https, chain, cert.PrivateKeyPEM)
 		if err != nil {
 			return deployResult{}, sdk.Internal("Tencent Cloud CDN returned an HTTPS configuration that could not be updated")
 		}
@@ -191,6 +193,19 @@ type tencentDomainDetail struct {
 type tencentDomain struct {
 	domain string
 	https  json.RawMessage
+}
+
+// find returns the exact normalized domain from the API response. The first
+// array entry can be a fuzzy match for a different domain, so it is not used
+// blindly.
+func (d *tencentDomainDetail) find(domain string) (*tencentDomain, bool) {
+	normalized := normalizeDomain(domain)
+	for i := range d.domains {
+		if normalizeDomain(d.domains[i].domain) == normalized {
+			return &d.domains[i], true
+		}
+	}
+	return nil, false
 }
 
 // tencentAPIError is the classified envelope error. Remote Error.Message is
@@ -260,8 +275,7 @@ func (c *tencentClient) describeDomainsConfig(ctx context.Context, domain string
 
 	var body struct {
 		Response struct {
-			RequestID string `json:"RequestId"`
-			Domains   []struct {
+			Domains []struct {
 				Domain string          `json:"Domain"`
 				Https  json.RawMessage `json:"Https"`
 			} `json:"Domains"`
@@ -271,10 +285,9 @@ func (c *tencentClient) describeDomainsConfig(ctx context.Context, domain string
 		return nil, errProviderUnreadable
 	}
 
-	detail := &tencentDomainDetail{requestID: body.Response.RequestID}
-	if detail.requestID == "" {
-		detail.requestID = requestID
-	}
+	// requestID is the sanitized id returned by call. The raw
+	// Response.RequestId must never reach a message or log line.
+	detail := &tencentDomainDetail{requestID: requestID}
 	for _, domainValue := range body.Response.Domains {
 		detail.domains = append(detail.domains, tencentDomain{
 			domain: domainValue.Domain,
@@ -345,32 +358,42 @@ func (c *tencentClient) call(ctx context.Context, action string, payload any) ([
 		return nil, "", err
 	}
 
-	var envelope struct {
-		Response struct {
-			RequestID string `json:"RequestId"`
-			Error     *struct {
-				Code string `json:"Code"`
-			} `json:"Error"`
-		} `json:"Response"`
+	var outer struct {
+		Response json.RawMessage `json:"Response"`
 	}
 	parsed := true
 	if len(bytes.TrimSpace(raw)) > 0 {
-		if err := json.Unmarshal(raw, &envelope); err != nil {
+		if err := json.Unmarshal(raw, &outer); err != nil {
 			parsed = false
 		}
 	} else {
 		parsed = false
 	}
 
-	requestID := safeRequestID(envelope.Response.RequestID)
+	responseRaw := bytes.TrimSpace(outer.Response)
+	responsePresent := len(responseRaw) > 0 && string(responseRaw) != "null" && string(responseRaw) != "{}"
+
+	var response struct {
+		RequestID string `json:"RequestId"`
+		Error     *struct {
+			Code string `json:"Code"`
+		} `json:"Error"`
+	}
+	if responsePresent {
+		if err := json.Unmarshal(responseRaw, &response); err != nil {
+			parsed = false
+		}
+	}
+
+	requestID := safeRequestID(response.RequestID)
 	status := 0
 	if resp != nil {
 		status = resp.StatusCode
 	}
-	if status < 200 || status >= 300 || envelope.Response.Error != nil {
+	if status < 200 || status >= 300 || response.Error != nil {
 		code := ""
-		if envelope.Response.Error != nil {
-			code = envelope.Response.Error.Code
+		if response.Error != nil {
+			code = response.Error.Code
 		}
 		return nil, "", &tencentAPIError{
 			Code:       code,
@@ -379,6 +402,10 @@ func (c *tencentClient) call(ctx context.Context, action string, payload any) ([
 		}
 	}
 	if !parsed {
+		return nil, "", errProviderUnreadable
+	}
+	// A 2xx response without a non-empty Response object is not a success.
+	if !responsePresent {
 		return nil, "", errProviderUnreadable
 	}
 	return raw, requestID, nil
@@ -433,6 +460,27 @@ func tencentHTTPSForUpdate(raw json.RawMessage, chain, privateKey string) (map[s
 	delete(https, "SslStatus")
 	delete(https, "CertId")
 
+	// ClientCertInfo carries response-only metadata. Strip it before echoing
+	// the block back; the remaining client certificate fields are preserved.
+	if rawInfo, ok := https["ClientCertInfo"]; ok {
+		var info map[string]json.RawMessage
+		if err := json.Unmarshal(rawInfo, &info); err == nil {
+			if info != nil {
+				for _, key := range []string{"ExpireTime", "DeployTime", "Message", "From"} {
+					delete(info, key)
+				}
+				encoded, err := json.Marshal(info)
+				if err != nil {
+					return nil, err
+				}
+				https["ClientCertInfo"] = encoded
+			}
+		} else {
+			// An unreadable shape cannot be safely echoed.
+			delete(https, "ClientCertInfo")
+		}
+	}
+
 	certInfo, err := json.Marshal(struct {
 		Certificate string `json:"Certificate"`
 		PrivateKey  string `json:"PrivateKey"`
@@ -483,8 +531,8 @@ func tencentFailure(err error, secretID string) (error, bool) {
 		info.requestID = apiErr.RequestID
 	}
 
-	sdk.Warnf("Tencent Cloud CDN request failed provider=%s code=%s status=%d secret_id=%s request_id=%s",
-		tencentTargetKind, safeCode(info.code), info.statusCode, sdk.Redact(secretID), info.requestID)
+	sdk.Warnf("Tencent Cloud CDN request failed provider=%s code=%s status=%d request_id=%s",
+		tencentTargetKind, safeCode(info.code), info.statusCode, info.requestID)
 
 	code := strings.ToLower(safeCode(info.code))
 	switch {

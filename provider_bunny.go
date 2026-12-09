@@ -237,10 +237,11 @@ type bunnyPullZone struct {
 // remote Message and Field text are consumed only for classification and are
 // never retained.
 type bunnyAPIError struct {
-	Code            string
-	RequestID       string
-	HTTPStatus      int
-	HostnameRelated bool
+	Code              string
+	RequestID         string
+	HTTPStatus        int
+	HostnameRelated   bool
+	HostnameOperation bool
 }
 
 func (e *bunnyAPIError) Error() string {
@@ -281,7 +282,7 @@ type bunnyAddCertificateRequest struct {
 // return is discarded.
 func (c *bunnyClient) getPullZone(ctx context.Context, pullZoneID string) (*bunnyPullZone, error) {
 	path := "/pullzone/" + url.PathEscape(pullZoneID) + "?includeCertificate=true"
-	raw, requestID, err := c.call(ctx, http.MethodGet, path, nil)
+	raw, requestID, err := c.call(ctx, http.MethodGet, path, nil, false)
 	if err != nil {
 		return nil, err
 	}
@@ -312,7 +313,7 @@ func (c *bunnyClient) getPullZone(ctx context.Context, pullZoneID string) (*bunn
 func (c *bunnyClient) addHostname(ctx context.Context, pullZoneID, domain string) (string, error) {
 	path := "/pullzone/" + url.PathEscape(pullZoneID) + "/addHostname"
 	payload := bunnyAddHostnameRequest{Hostname: domain}
-	_, requestID, err := c.call(ctx, http.MethodPost, path, payload)
+	_, requestID, err := c.call(ctx, http.MethodPost, path, payload, true)
 	if err != nil {
 		return "", err
 	}
@@ -326,7 +327,7 @@ func (c *bunnyClient) addCertificate(ctx context.Context, pullZoneID, domain, ce
 		Certificate:    certificate,
 		CertificateKey: certificateKey,
 	}
-	_, requestID, err := c.call(ctx, http.MethodPost, path, payload)
+	_, requestID, err := c.call(ctx, http.MethodPost, path, payload, true)
 	if err != nil {
 		return "", err
 	}
@@ -336,7 +337,7 @@ func (c *bunnyClient) addCertificate(ctx context.Context, pullZoneID, domain, ce
 // call sends one JSON request with the AccessKey header. A non-2xx response is
 // classified from ErrorKey, Field and Message; the remote text is never
 // returned or logged.
-func (c *bunnyClient) call(ctx context.Context, method, path string, payload any) ([]byte, string, error) {
+func (c *bunnyClient) call(ctx context.Context, method, path string, payload any, hostnameOperation bool) ([]byte, string, error) {
 	if c.endpoint == "" {
 		return nil, "", errors.New("Bunny CDN endpoint is not configured")
 	}
@@ -404,10 +405,11 @@ func (c *bunnyClient) call(ctx context.Context, method, path string, payload any
 		}
 		hostnameRelated := bunnyHostnameRelated(envelope.ErrorKey, message, field)
 		return nil, "", &bunnyAPIError{
-			Code:            envelope.ErrorKey,
-			RequestID:       requestID,
-			HTTPStatus:      status,
-			HostnameRelated: hostnameRelated,
+			Code:              envelope.ErrorKey,
+			RequestID:         requestID,
+			HTTPStatus:        status,
+			HostnameRelated:   hostnameRelated,
+			HostnameOperation: hostnameOperation,
 		}
 	}
 	return raw, requestID, nil
@@ -441,10 +443,11 @@ func bunnyHasCertificate(raw json.RawMessage) bool {
 }
 
 type bunnyErrorInfo struct {
-	code            string
-	statusCode      int
-	requestID       string
-	hostnameRelated bool
+	code              string
+	statusCode        int
+	requestID         string
+	hostnameRelated   bool
+	hostnameOperation bool
 }
 
 // bunnyFailure turns a client error into a JSON-RPC error and reports whether
@@ -463,16 +466,22 @@ func bunnyFailure(err error, apiKey string) (error, bool) {
 		info.statusCode = apiErr.HTTPStatus
 		info.requestID = apiErr.RequestID
 		info.hostnameRelated = apiErr.HostnameRelated
+		info.hostnameOperation = apiErr.HostnameOperation
 	}
 
-	sdk.Warnf("Bunny CDN request failed provider=%s code=%s status=%d api_key=%s request_id=%s",
-		bunnyTargetKind, safeCode(info.code), info.statusCode, sdk.Redact(apiKey), info.requestID)
+	sdk.Warnf("Bunny CDN request failed provider=%s code=%s status=%d request_id=%s",
+		bunnyTargetKind, safeCode(info.code), info.statusCode, info.requestID)
 
 	switch {
 	case info.statusCode == 401 || info.statusCode == 403:
 		return sdk.InvalidConfig(fieldBunnyAPIKey,
 			bunnyCredentialMessage(info.code)), false
 	case info.statusCode == 404:
+		// A pull-zone fetch 404 is always the pull zone. A hostname mutation
+		// 404 is the domain only when the error body points at the hostname.
+		if info.hostnameOperation && info.hostnameRelated {
+			return sdk.InvalidConfig(fieldCDNDomain, bunnyDomainMessage(info.code)), true
+		}
 		return sdk.InvalidConfig(fieldBunnyPullZoneID,
 			bunnyPullZoneMessage(info.code)), false
 	case (info.statusCode == 400 || info.statusCode == 422) && info.hostnameRelated:

@@ -615,8 +615,8 @@ func volcengineFailure(err error, accessKeyID string) (error, bool) {
 		info.code = volcengineDuplicateCert
 	}
 
-	sdk.Warnf("Volcengine CDN request failed provider=%s code=%s status=%d ak_id=%s request_id=%s",
-		volcengineTargetKind, safeCode(info.code), info.statusCode, sdk.Redact(accessKeyID), info.requestID)
+	sdk.Warnf("Volcengine CDN request failed provider=%s code=%s status=%d request_id=%s",
+		volcengineTargetKind, safeCode(info.code), info.statusCode, info.requestID)
 
 	if errors.Is(err, errVolcengineDuplicateUnresolved) {
 		return sdk.Internal("Volcengine CDN reported a duplicate certificate but did not return the existing certificate id. Check existing certificates in the Volcengine CDN console"), false

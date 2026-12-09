@@ -29,8 +29,16 @@ const (
 
 	fieldEnterpriseProjectID = "enterprise_project_id"
 
-	huaweiUpdatePath = "/v1.0/cdn/domains/config-https-info/"
+	// The wire path has no trailing slash. The signature canonical URI adds
+	// the trailing slash separately in huaweiCanonicalURI.
+	huaweiUpdatePath = "/v1.0/cdn/domains/config-https-info"
 	huaweiListPath   = "/v1.0/cdn/domains"
+
+	huaweiDomainConfigPrefix = "/v1.1/cdn/configuration/domains/"
+	huaweiDomainConfigSuffix = "/configs"
+
+	// Huawei documents a 20 KB limit for the uploaded certificate chain.
+	huaweiMaxChainBytes = 20 * 1024
 )
 
 // huaweiConfig is the validated Huawei Cloud CDN target.
@@ -137,49 +145,130 @@ func (p *huaweiProvider) Push(ctx context.Context, cfg providerConfig, cert sdk.
 		return deployResult{}, sdk.Internal("internal provider configuration mismatch")
 	}
 
-	client := p.client(c)
 	chain := fullChainPEM(cert)
+	if len(chain) > huaweiMaxChainBytes {
+		return deployResult{}, sdk.InvalidParams(fmt.Sprintf(
+			"Huawei Cloud CDN accepts a certificate chain up to %d KB; shorten the chain and retry",
+			huaweiMaxChainBytes/1024))
+	}
+
+	client := p.client(c)
 	certName := huaweiCertName(chain)
-	var result deployResult
-	for start := 0; start < len(c.CDNDomains); start += huaweiBatchSize {
+
+	// UpdateDomainMultiCertificates replaces the whole HTTPS setting set. Read
+	// the current settings per domain first, then group domains that share
+	// identical settings so one batch cannot overwrite another domain's HTTP/2,
+	// origin protocol or force-redirect value.
+	groupsByKey := make(map[huaweiHTTPSKey]*huaweiHTTPSGroup, len(c.CDNDomains))
+	var groups []*huaweiHTTPSGroup
+	for i, domain := range c.CDNDomains {
 		if ctx.Err() != nil {
 			return deployResult{}, errDeployCanceled
 		}
-		end := start + huaweiBatchSize
-		if end > len(c.CDNDomains) {
-			end = len(c.CDNDomains)
-		}
-		batch := c.CDNDomains[start:end]
-
-		outcome, err := client.updateHTTPS(ctx, batch, c.EnterpriseProjectID, certName, chain, cert.PrivateKeyPEM)
+		settings, _, err := client.showDomainFullConfig(ctx, domain, c.EnterpriseProjectID)
 		if err != nil {
 			if ctx.Err() != nil {
 				return deployResult{}, errDeployCanceled
 			}
-			failure, annotate := huaweiFailure(err, c.AccessKeyID)
-			if annotate {
-				return deployResult{}, &domainFailure{entry: start + 1, err: failure}
-			}
-			return deployResult{}, failure
+			failure, _ := huaweiFailure(err, c.AccessKeyID)
+			return deployResult{}, &domainFailure{entry: i + 1, err: failure}
 		}
 		if ctx.Err() != nil {
 			return deployResult{}, errDeployCanceled
 		}
-		if outcome.failureIndex >= 0 {
-			index := outcome.failureIndex
-			if index >= len(batch) {
-				index = 0
-			}
-			return deployResult{}, &domainFailure{
-				entry: start + index + 1,
-				err:   sdk.InvalidConfig(fieldCDNDomain, huaweiDomainMessage(outcome.failureCode)),
-			}
+
+		key := settings.key()
+		group := groupsByKey[key]
+		if group == nil {
+			group = &huaweiHTTPSGroup{settings: *settings}
+			groupsByKey[key] = group
+			groups = append(groups, group)
 		}
-		if start == 0 {
-			result.requestID = outcome.requestID
+		group.domains = append(group.domains, domain)
+		group.entries = append(group.entries, i)
+	}
+
+	var result deployResult
+	firstBatch := true
+	for _, group := range groups {
+		for start := 0; start < len(group.domains); start += huaweiBatchSize {
+			if ctx.Err() != nil {
+				return deployResult{}, errDeployCanceled
+			}
+			end := start + huaweiBatchSize
+			if end > len(group.domains) {
+				end = len(group.domains)
+			}
+			batch := group.domains[start:end]
+			entries := group.entries[start:end]
+
+			outcome, err := client.updateHTTPS(ctx, batch, group.settings, c.EnterpriseProjectID, certName, chain, cert.PrivateKeyPEM)
+			if err != nil {
+				if ctx.Err() != nil {
+					return deployResult{}, errDeployCanceled
+				}
+				failure, _ := huaweiFailure(err, c.AccessKeyID)
+				return deployResult{}, &domainFailure{entry: entries[0] + 1, err: failure}
+			}
+			if ctx.Err() != nil {
+				return deployResult{}, errDeployCanceled
+			}
+			if outcome.failureIndex >= 0 {
+				index := outcome.failureIndex
+				if index >= len(batch) {
+					index = 0
+				}
+				return deployResult{}, &domainFailure{
+					entry: entries[index] + 1,
+					err:   sdk.InvalidConfig(fieldCDNDomain, huaweiDomainMessage(outcome.failureCode)),
+				}
+			}
+			if firstBatch {
+				result.requestID = outcome.requestID
+				firstBatch = false
+			}
 		}
 	}
 	return result, nil
+}
+
+// huaweiHTTPSettings is the subset of the ShowDomainFullConfig result that
+// UpdateDomainMultiCertificates must echo back.
+type huaweiHTTPSettings struct {
+	http2           int
+	accessOriginWay int
+	redirectSwitch  int
+	redirectType    string
+}
+
+// huaweiHTTPSKey is comparable so matching settings collapse into one group.
+type huaweiHTTPSKey struct {
+	http2           int
+	accessOriginWay int
+	redirectSwitch  int
+	redirectType    string
+}
+
+type huaweiHTTPSGroup struct {
+	settings huaweiHTTPSettings
+	domains  []string
+	entries  []int
+}
+
+func (s huaweiHTTPSettings) key() huaweiHTTPSKey {
+	return huaweiHTTPSKey{
+		http2:           s.http2,
+		accessOriginWay: s.accessOriginWay,
+		redirectSwitch:  s.redirectSwitch,
+		redirectType:    s.redirectType,
+	}
+}
+
+func (s huaweiHTTPSettings) forceRedirectHTTPS() int {
+	if s.redirectSwitch == 1 && s.redirectType == "https" {
+		return 1
+	}
+	return 0
 }
 
 type huaweiDomainDetail struct {
@@ -229,6 +318,13 @@ type huaweiHTTPSPayload struct {
 		Certificate     string `json:"certificate"`
 		PrivateKey      string `json:"private_key"`
 		CertificateType int    `json:"certificate_type"`
+		HTTP2           int    `json:"http2"`
+		AccessOriginWay int    `json:"access_origin_way"`
+		ForceRedirect   struct {
+			Switch       int    `json:"switch"`
+			RedirectType string `json:"redirect_type"`
+		} `json:"force_redirect_config"`
+		ForceRedirectHTTPS int `json:"force_redirect_https"`
 	} `json:"https"`
 }
 
@@ -238,7 +334,7 @@ type huaweiBatchOutcome struct {
 	failureCode  string
 }
 
-func (c *huaweiClient) updateHTTPS(ctx context.Context, domains []string, enterpriseProjectID, certName, chain, privateKey string) (huaweiBatchOutcome, error) {
+func (c *huaweiClient) updateHTTPS(ctx context.Context, domains []string, settings huaweiHTTPSettings, enterpriseProjectID, certName, chain, privateKey string) (huaweiBatchOutcome, error) {
 	payload := huaweiHTTPSPayload{}
 	payload.HTTPS.DomainName = strings.Join(domains, ",")
 	payload.HTTPS.HTTPSwitch = 1
@@ -246,6 +342,11 @@ func (c *huaweiClient) updateHTTPS(ctx context.Context, domains []string, enterp
 	payload.HTTPS.Certificate = chain
 	payload.HTTPS.PrivateKey = privateKey
 	payload.HTTPS.CertificateType = 0
+	payload.HTTPS.HTTP2 = settings.http2
+	payload.HTTPS.AccessOriginWay = settings.accessOriginWay
+	payload.HTTPS.ForceRedirect.Switch = settings.redirectSwitch
+	payload.HTTPS.ForceRedirect.RedirectType = settings.redirectType
+	payload.HTTPS.ForceRedirectHTTPS = settings.forceRedirectHTTPS()
 
 	query := url.Values{}
 	if enterpriseProjectID != "" {
@@ -263,7 +364,7 @@ func (c *huaweiClient) updateHTTPS(ctx context.Context, domains []string, enterp
 		Result    []struct {
 			DomainName string `json:"domain_name"`
 			Status     string `json:"status"`
-			ErrorCode  string `json:"error_code"`
+			// reason is deliberately not retained: it is remote text.
 		} `json:"result"`
 	}
 	if err := json.Unmarshal(raw, &response); err != nil {
@@ -274,28 +375,115 @@ func (c *huaweiClient) updateHTTPS(ctx context.Context, domains []string, enterp
 	}
 
 	outcome := huaweiBatchOutcome{requestID: requestID, failureIndex: -1}
-	if status := strings.ToLower(strings.TrimSpace(response.Status)); status != "" && status != "success" {
-		outcome.failureIndex = 0
-		return outcome, nil
-	}
+	// The per-domain result is authoritative; the top-level status only
+	// selects the batch start when no per-domain entry exists.
 	for j, item := range response.Result {
-		if strings.ToLower(strings.TrimSpace(item.Status)) == "success" {
+		if strings.EqualFold(strings.TrimSpace(item.Status), "success") {
 			continue
 		}
 		index := j
-		if item.DomainName != "" {
+		if normalized := normalizeDomain(item.DomainName); normalized != "" {
 			for k, domain := range domains {
-				if normalizeDomain(item.DomainName) == domain {
+				if normalized == domain {
 					index = k
 					break
 				}
 			}
 		}
 		outcome.failureIndex = index
-		outcome.failureCode = item.ErrorCode
 		return outcome, nil
 	}
+	if status := strings.ToLower(strings.TrimSpace(response.Status)); status != "" && status != "success" {
+		outcome.failureIndex = 0
+	}
 	return outcome, nil
+}
+
+// showDomainFullConfig reads the effective HTTPS settings with
+// ShowDomainFullConfig. Only the fields the update must preserve are retained.
+func (c *huaweiClient) showDomainFullConfig(ctx context.Context, domain, enterpriseProjectID string) (*huaweiHTTPSettings, string, error) {
+	path := huaweiDomainConfigPrefix + url.PathEscape(domain) + huaweiDomainConfigSuffix
+	query := url.Values{}
+	if enterpriseProjectID != "" {
+		query.Set(fieldEnterpriseProjectID, enterpriseProjectID)
+	}
+
+	raw, requestID, err := c.call(ctx, http.MethodGet, path, query, nil)
+	if err != nil {
+		return nil, "", err
+	}
+
+	var response struct {
+		Status  string `json:"status"`
+		Configs struct {
+			HTTPS struct {
+				HTTP2Status   string `json:"http2_status"`
+				ForceRedirect struct {
+					Status string `json:"status"`
+					Type   string `json:"type"`
+				} `json:"force_redirect"`
+			} `json:"https"`
+			OriginProtocol string `json:"origin_protocol"`
+		} `json:"configs"`
+	}
+	if err := json.Unmarshal(raw, &response); err != nil {
+		return nil, "", errProviderUnreadable
+	}
+	if status := strings.ToLower(strings.TrimSpace(response.Status)); status != "" && status != "success" {
+		return nil, "", errProviderUnreadable
+	}
+
+	settings := huaweiSettingsFromConfig(
+		response.Configs.HTTPS.HTTP2Status,
+		response.Configs.OriginProtocol,
+		response.Configs.HTTPS.ForceRedirect.Status,
+		response.Configs.HTTPS.ForceRedirect.Type,
+	)
+	return &settings, requestID, nil
+}
+
+// huaweiSettingsFromConfig maps the documented read fields onto the update
+// field values. certificate_type is deliberately not read: a self-managed
+// certificate must be uploaded with certificate_type 0.
+func huaweiSettingsFromConfig(http2Status, originProtocol, redirectStatus, redirectType string) huaweiHTTPSettings {
+	return huaweiHTTPSettings{
+		http2:           huaweiHTTP2Value(http2Status),
+		accessOriginWay: huaweiOriginWayValue(originProtocol),
+		redirectSwitch:  huaweiRedirectSwitchValue(redirectStatus),
+		redirectType:    huaweiRedirectTypeValue(redirectType),
+	}
+}
+
+func huaweiHTTP2Value(status string) int {
+	if strings.EqualFold(strings.TrimSpace(status), "on") {
+		return 1
+	}
+	return 0
+}
+
+func huaweiOriginWayValue(protocol string) int {
+	switch strings.ToLower(strings.TrimSpace(protocol)) {
+	case "http":
+		return 2
+	case "https":
+		return 3
+	default:
+		return 1
+	}
+}
+
+func huaweiRedirectSwitchValue(status string) int {
+	if strings.EqualFold(strings.TrimSpace(status), "on") {
+		return 1
+	}
+	return 0
+}
+
+func huaweiRedirectTypeValue(redirectType string) string {
+	if strings.EqualFold(strings.TrimSpace(redirectType), "https") {
+		return "https"
+	}
+	return "http"
 }
 
 func (c *huaweiClient) describeDomain(ctx context.Context, domain, enterpriseProjectID string) (*huaweiDomainDetail, error) {
@@ -406,8 +594,11 @@ func (c *huaweiClient) call(ctx context.Context, method, path string, query url.
 		status = resp.StatusCode
 	}
 	var envelope struct {
-		ErrorCode string `json:"error_code"`
-		RequestID string `json:"request_id"`
+		Status    string          `json:"status"`
+		ErrorCode string          `json:"error_code"`
+		Code      json.RawMessage `json:"code"`
+		RequestID string          `json:"request_id"`
+		Error     json.RawMessage `json:"error"`
 	}
 	parsed := true
 	if len(bytes.TrimSpace(raw)) > 0 {
@@ -426,9 +617,34 @@ func (c *huaweiClient) call(ctx context.Context, method, path string, query url.
 		requestID = safeRequestID(envelope.RequestID)
 	}
 
-	if status < 200 || status >= 300 || envelope.ErrorCode != "" {
+	// Huawei returns some errors with HTTP 200. Accept both the flat
+	// error_code shape and the nested error object (error_code/code).
+	errorPresent := envelope.ErrorCode != ""
+	code := envelope.ErrorCode
+	if code == "" {
+		code = jsonScalarText(envelope.Code)
+	}
+	if trimmed := strings.TrimSpace(string(envelope.Error)); trimmed != "" && trimmed != "null" {
+		errorPresent = true
+		var nested struct {
+			ErrorCode string          `json:"error_code"`
+			Code      json.RawMessage `json:"code"`
+		}
+		if err := json.Unmarshal(envelope.Error, &nested); err == nil {
+			if nested.ErrorCode != "" {
+				code = nested.ErrorCode
+			} else if nestedCode := jsonScalarText(nested.Code); nestedCode != "" {
+				code = nestedCode
+			}
+		}
+	}
+	if code != "" {
+		errorPresent = true
+	}
+
+	if status < 200 || status >= 300 || errorPresent {
 		return nil, "", &huaweiAPIError{
-			Code:       envelope.ErrorCode,
+			Code:       code,
 			RequestID:  requestID,
 			HTTPStatus: status,
 		}
@@ -515,6 +731,8 @@ func huaweiHTTPSStatusText(raw json.RawMessage) string {
 		return "on"
 	case "2":
 		return "configuring"
+	case "3":
+		return "https_origin"
 	}
 	return status
 }
@@ -547,8 +765,9 @@ func huaweiFailure(err error, accessKeyID string) (error, bool) {
 		info.requestID = apiErr.RequestID
 	}
 
-	sdk.Warnf("Huawei Cloud CDN request failed provider=%s code=%s status=%d ak_id=%s request_id=%s",
-		huaweiTargetKind, safeCode(info.code), info.statusCode, sdk.Redact(accessKeyID), info.requestID)
+	// The AccessKey ID is never logged, not even a masked suffix.
+	sdk.Warnf("Huawei Cloud CDN request failed provider=%s code=%s status=%d request_id=%s",
+		huaweiTargetKind, safeCode(info.code), info.statusCode, info.requestID)
 
 	code := strings.ToLower(safeCode(info.code))
 	switch {
@@ -558,7 +777,10 @@ func huaweiFailure(err error, accessKeyID string) (error, bool) {
 	case code == "cdn.0002":
 		return sdk.InvalidConfig(fieldAccessKeySecret,
 			huaweiCredentialMessage(fieldAccessKeySecret, info.code)), false
-	case code == "cdn.0004" || code == "cdn.0020" || code == "cdn.0021":
+	case code == "cdn.0020":
+		return sdk.InvalidConfig(fieldEnterpriseProjectID,
+			huaweiEnterpriseProjectMessage(info.code)), false
+	case code == "cdn.0004" || code == "cdn.0021":
 		return sdk.InvalidConfig(fieldAccessKeyID,
 			huaweiCredentialMessage(fieldAccessKeyID, info.code)), false
 	case code == "cdn.0105" || code == "cdn.0003":
@@ -601,6 +823,14 @@ func huaweiCredentialMessage(field, code string) string {
 		return fmt.Sprintf("Huawei Cloud CDN rejected the %s (%s). %s", what, safe, hint)
 	}
 	return fmt.Sprintf("Huawei Cloud CDN rejected the %s. %s", what, hint)
+}
+
+func huaweiEnterpriseProjectMessage(code string) string {
+	message := "Huawei Cloud CDN denied access to the enterprise project. Check the Enterprise Project ID and that this account is authorized for it"
+	if safe := safeCode(code); safe != "" {
+		message += fmt.Sprintf(" (error code %s)", safe)
+	}
+	return message
 }
 
 func huaweiDomainMessage(code string) string {

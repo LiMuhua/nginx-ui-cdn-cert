@@ -108,8 +108,20 @@ func (h *deployHandler) Validate(_ context.Context, kind string, values map[stri
 	if err != nil {
 		return err
 	}
-	_, err = p.ParseConfig(values)
-	return err
+	cfg, err := p.ParseConfig(values)
+	if err != nil {
+		return err
+	}
+	return requireCDNDomains(cfg.Domains())
+}
+
+// requireCDNDomains keeps the shared contract that every deploy target has at
+// least one CDN domain, even if a provider's ParseConfig forgets to check.
+func requireCDNDomains(domains []string) error {
+	if len(domains) == 0 {
+		return sdk.InvalidConfig(fieldCDNDomain, "at least one CDN domain is required")
+	}
+	return nil
 }
 
 // Push uploads the certificate to the target, or only verifies it during a
@@ -125,7 +137,11 @@ func (h *deployHandler) Push(ctx context.Context, req sdk.DeployRequest) (string
 	if err != nil {
 		return "", err
 	}
-	leaf, err := validateCertificate(req.Certificate, cfg.Domains())
+	domains := cfg.Domains()
+	if err := requireCDNDomains(domains); err != nil {
+		return "", err
+	}
+	leaf, err := validateCertificate(req.Certificate, domains)
 	if err != nil {
 		return "", err
 	}
@@ -136,7 +152,6 @@ func (h *deployHandler) Push(ctx context.Context, req sdk.DeployRequest) (string
 	ctx, cancel := context.WithTimeout(ctx, deployTotalTimeout)
 	defer cancel()
 
-	domains := cfg.Domains()
 	sdk.Infof("deploy provider=%s domains=%d", p.Kind(), len(domains))
 
 	var result deployResult
