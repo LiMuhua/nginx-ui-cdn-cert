@@ -39,18 +39,20 @@ func bunnyJSONResponse(status int, requestID string, value any) *http.Response {
 	return response
 }
 
-func bunnyPullZoneResponse(requestID string, hostnames []string, withCertificate bool) *http.Response {
+type bunnyTestHostname struct {
+	value          string
+	hasCertificate bool
+}
+
+func bunnyPullZoneResponse(requestID string, hostnames []bunnyTestHostname) *http.Response {
 	values := []any{}
 	for _, hostname := range hostnames {
-		values = append(values, map[string]any{"Value": hostname})
+		values = append(values, map[string]any{
+			"Value":          hostname.value,
+			"HasCertificate": hostname.hasCertificate,
+		})
 	}
-	body := map[string]any{"Hostnames": values}
-	if withCertificate {
-		body["Certificate"] = map[string]any{
-			"Certificate": "remote-certificate-material-that-must-not-be-retained",
-		}
-	}
-	return bunnyJSONResponse(http.StatusOK, requestID, body)
+	return bunnyJSONResponse(http.StatusOK, requestID, map[string]any{"Hostnames": values})
 }
 
 func bunnyErrorResponse(status int, requestID, errorKey, message, field string) *http.Response {
@@ -79,7 +81,10 @@ func TestBunnyDryRunDetectsHostnames(t *testing.T) {
 	values := bunnyValues()
 	values[fieldCDNDomain] = "a.example.com,b.example.com"
 	fake := &fakeJSONCDN{responses: []*http.Response{
-		bunnyPullZoneResponse("req-dry", []string{"a.example.com", "other.example.com"}, true),
+		bunnyPullZoneResponse("req-dry", []bunnyTestHostname{
+			{value: "a.example.com", hasCertificate: true},
+			{value: "other.example.com", hasCertificate: true},
+		}),
 	}}
 	handler := handlerForProvider(&bunnyProvider{newDoer: func() httpDoer { return fake }})
 
@@ -97,8 +102,8 @@ func TestBunnyDryRunDetectsHostnames(t *testing.T) {
 	if call.url.Host != bunnyEndpointHost || call.url.Path != "/pullzone/"+bunnyTestPullZoneID {
 		t.Fatalf("dry run URL = %s", call.url.String())
 	}
-	if call.url.Query().Get("includeCertificate") != "true" {
-		t.Fatalf("dry run does not include certificate data")
+	if call.url.Query().Has("includeCertificate") {
+		t.Fatalf("dry run must not request certificate data")
 	}
 	if call.host != bunnyEndpointHost {
 		t.Fatalf("Host = %q", call.host)
@@ -111,7 +116,8 @@ func TestBunnyDryRunDetectsHostnames(t *testing.T) {
 	}
 
 	for _, want := range []string{"Dry run", "Bunny CDN", "req-dry", "2 CDN domains",
-		"1 of 2 target hostnames present", "certificate configured", "No changes were made",
+		"1 of 2 target hostnames present", "certificate configured on 1 of 2 target hostnames",
+		"No changes were made",
 		cert.leaf.NotAfter.UTC().Format("2006-01-02T15:04:05Z")} {
 		if !strings.Contains(message, want) {
 			t.Fatalf("dry run message does not contain the required token")
@@ -129,7 +135,7 @@ func TestBunnyPushAddsMissingHostnameThenCertificates(t *testing.T) {
 	values := bunnyValues()
 	values[fieldCDNDomain] = "a.example.com,b.example.com"
 	fake := &fakeJSONCDN{responses: []*http.Response{
-		bunnyPullZoneResponse("req-refresh", []string{"a.example.com"}, false),
+		bunnyPullZoneResponse("req-refresh", []bunnyTestHostname{{value: "a.example.com"}}),
 		bunnyNoContentResponse(http.StatusNoContent),
 		bunnyNoContentResponse(http.StatusNoContent),
 		bunnyNoContentResponse(http.StatusNoContent),
@@ -250,7 +256,7 @@ func TestBunnyMapsErrors(t *testing.T) {
 		{
 			name: "hostname rejected",
 			responses: []*http.Response{
-				bunnyPullZoneResponse("req-refresh", []string{}, false),
+				bunnyPullZoneResponse("req-refresh", nil),
 				bunnyErrorResponse(http.StatusBadRequest, "req-hostname", "Hostname.AlreadyExists", "remote-marker", "Hostname"),
 			},
 			wantCode:  protocol.CodeInvalidConfig,
@@ -261,7 +267,7 @@ func TestBunnyMapsErrors(t *testing.T) {
 		{
 			name: "unknown client error",
 			responses: []*http.Response{
-				bunnyPullZoneResponse("req-refresh", []string{"a.example.com"}, false),
+				bunnyPullZoneResponse("req-refresh", []bunnyTestHostname{{value: "a.example.com"}}),
 				bunnyErrorResponse(http.StatusBadRequest, "req-unknown", "Something.WentWrong", "remote-marker", ""),
 			},
 			wantCode:  protocol.CodeInternalError,
@@ -270,7 +276,7 @@ func TestBunnyMapsErrors(t *testing.T) {
 		{
 			name: "server error",
 			responses: []*http.Response{
-				bunnyPullZoneResponse("req-refresh", []string{"a.example.com"}, false),
+				bunnyPullZoneResponse("req-refresh", []bunnyTestHostname{{value: "a.example.com"}}),
 				bunnyErrorResponse(http.StatusInternalServerError, "req-500", "Internal", "remote-marker", ""),
 			},
 			wantCode:  protocol.CodeInternalError,
@@ -324,7 +330,7 @@ func TestBunnyHostnameMutation404Mapping(t *testing.T) {
 		{
 			name: "addHostname 404 with hostname field",
 			responses: []*http.Response{
-				bunnyPullZoneResponse("req-refresh", []string{}, false),
+				bunnyPullZoneResponse("req-refresh", nil),
 				bunnyErrorResponse(http.StatusNotFound, "req-hostname", "NotFound", "remote-marker", "Hostname"),
 			},
 			wantField: fieldCDNDomain,
@@ -333,7 +339,7 @@ func TestBunnyHostnameMutation404Mapping(t *testing.T) {
 		{
 			name: "addCertificate 404 with hostname message",
 			responses: []*http.Response{
-				bunnyPullZoneResponse("req-refresh", []string{"a.example.com"}, false),
+				bunnyPullZoneResponse("req-refresh", []bunnyTestHostname{{value: "a.example.com"}}),
 				bunnyErrorResponse(http.StatusNotFound, "req-cert", "NotFound", "Hostname not found: remote-marker", ""),
 			},
 			wantField: fieldCDNDomain,
@@ -342,7 +348,7 @@ func TestBunnyHostnameMutation404Mapping(t *testing.T) {
 		{
 			name: "hostname mutation 404 without hostname hint",
 			responses: []*http.Response{
-				bunnyPullZoneResponse("req-refresh", []string{"a.example.com"}, false),
+				bunnyPullZoneResponse("req-refresh", []bunnyTestHostname{{value: "a.example.com"}}),
 				bunnyErrorResponse(http.StatusNotFound, "req-zone", "NotFound", "remote-marker", ""),
 			},
 			wantField: fieldBunnyPullZoneID,
@@ -385,6 +391,160 @@ func TestBunnyTransportErrorIsInternalAndRedacted(t *testing.T) {
 		bunnyTestAPIKey, bunnyTestPullZoneID, values[fieldCDNDomain],
 		cert.keyPEM, cert.certPEM, cert.chainPEM,
 	)
+}
+
+func TestBunnyDryRunCertificateStatePerHostname(t *testing.T) {
+	cert := makeTestCertificate(t, []string{"a.example.com", "b.example.com"})
+	values := bunnyValues()
+	values[fieldCDNDomain] = "a.example.com,b.example.com"
+
+	cases := []struct {
+		name      string
+		hostnames []bunnyTestHostname
+		wantState string
+	}{
+		{
+			name: "all",
+			hostnames: []bunnyTestHostname{
+				{value: "a.example.com", hasCertificate: true},
+				{value: "b.example.com", hasCertificate: true},
+			},
+			wantState: "certificate configured on all target hostnames",
+		},
+		{
+			name: "some",
+			hostnames: []bunnyTestHostname{
+				{value: "a.example.com", hasCertificate: true},
+				{value: "b.example.com", hasCertificate: false},
+			},
+			wantState: "certificate configured on 1 of 2 target hostnames",
+		},
+		{
+			name: "none",
+			hostnames: []bunnyTestHostname{
+				{value: "a.example.com", hasCertificate: false},
+				{value: "b.example.com", hasCertificate: false},
+			},
+			wantState: "no certificate",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			fake := &fakeJSONCDN{responses: []*http.Response{
+				bunnyPullZoneResponse("req-state", tc.hostnames),
+			}}
+			handler := handlerForProvider(&bunnyProvider{newDoer: func() httpDoer { return fake }})
+
+			message, err := handler.Push(context.Background(), deployRequestForKind(bunnyTargetKind, values, cert, true))
+			if err != nil {
+				t.Fatalf("Push returned %v", err)
+			}
+			if !strings.Contains(message, tc.wantState) {
+				t.Fatalf("dry run message does not contain %q", tc.wantState)
+			}
+			if len(fake.calls) != 1 {
+				t.Fatalf("API calls = %d, want 1", len(fake.calls))
+			}
+			if fake.calls[0].url.Query().Has("includeCertificate") {
+				t.Fatalf("dry run must not request certificate data")
+			}
+			assertNoSecrets(t, message,
+				bunnyTestAPIKey, bunnyTestPullZoneID, values[fieldCDNDomain],
+				"a.example.com", "b.example.com", cert.keyPEM, cert.certPEM, cert.chainPEM,
+			)
+		})
+	}
+}
+
+func TestBunnySecondEntryFailuresAreAnnotated(t *testing.T) {
+	cert := makeTestCertificate(t, []string{"a.example.com", "b.example.com"})
+	values := bunnyValues()
+	values[fieldCDNDomain] = "a.example.com,b.example.com"
+
+	cases := []struct {
+		name      string
+		responses []*http.Response
+	}{
+		{
+			name: "addHostname failure at entry 2",
+			responses: []*http.Response{
+				bunnyPullZoneResponse("req-refresh", []bunnyTestHostname{{value: "a.example.com"}}),
+				bunnyNoContentResponse(http.StatusNoContent),
+				bunnyErrorResponse(http.StatusBadRequest, "req-hostname", "Hostname.Invalid", "remote-marker", "Hostname"),
+			},
+		},
+		{
+			name: "addCertificate failure at entry 2",
+			responses: []*http.Response{
+				bunnyPullZoneResponse("req-refresh", []bunnyTestHostname{
+					{value: "a.example.com"},
+					{value: "b.example.com"},
+				}),
+				bunnyNoContentResponse(http.StatusNoContent),
+				bunnyErrorResponse(http.StatusBadRequest, "req-cert", "Certificate.Invalid", "Hostname rejected: remote-marker", ""),
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			fake := &fakeJSONCDN{responses: tc.responses}
+			handler := handlerForProvider(&bunnyProvider{newDoer: func() httpDoer { return fake }})
+
+			_, err := handler.Push(context.Background(), deployRequestForKind(bunnyTargetKind, values, cert, false))
+			assertInvalidConfigError(t, err, fieldCDNDomain)
+			if !strings.Contains(err.Error(), "entry 2 of 2") {
+				t.Fatalf("error does not identify the second entry")
+			}
+			if strings.Contains(err.Error(), "remote-marker") ||
+				strings.Contains(err.Error(), values[fieldCDNDomain]) {
+				t.Fatalf("error leaked remote text or the domain")
+			}
+			assertNoSecrets(t, err.Error(), bunnyTestAPIKey, bunnyTestPullZoneID,
+				values[fieldCDNDomain], "a.example.com", "b.example.com",
+				cert.keyPEM, cert.certPEM, cert.chainPEM)
+		})
+	}
+}
+
+func TestBunnyRequestIDIsSanitized(t *testing.T) {
+	cert := makeTestCertificate(t, []string{"cdn.example.com"})
+	values := bunnyValues()
+
+	t.Run("accepts identifier", func(t *testing.T) {
+		const requestID = "123e4567-e89b-12d3-a456-426614174000"
+		fake := &fakeJSONCDN{responses: []*http.Response{
+			bunnyPullZoneResponse(requestID, nil),
+		}}
+		handler := handlerForProvider(&bunnyProvider{newDoer: func() httpDoer { return fake }})
+
+		message, err := handler.Push(context.Background(), deployRequestForKind(bunnyTargetKind, values, cert, true))
+		if err != nil {
+			t.Fatalf("Push returned %v", err)
+		}
+		if !strings.Contains(message, requestID) {
+			t.Fatalf("dry run message does not contain the safe request id")
+		}
+	})
+
+	t.Run("rejects hostname shape and uses fallback", func(t *testing.T) {
+		response := bunnyPullZoneResponse("cdn.example.com", nil)
+		response.Header.Set("X-Request-Id", "cf-ray-8f2a1c3d4e5f-SIN")
+		fake := &fakeJSONCDN{responses: []*http.Response{response}}
+		handler := handlerForProvider(&bunnyProvider{newDoer: func() httpDoer { return fake }})
+
+		message, err := handler.Push(context.Background(), deployRequestForKind(bunnyTargetKind, values, cert, true))
+		if err != nil {
+			t.Fatalf("Push returned %v", err)
+		}
+		if !strings.Contains(message, "cf-ray-8f2a1c3d4e5f-SIN") {
+			t.Fatalf("dry run message does not contain the safe fallback request id")
+		}
+		if strings.Contains(message, "cdn.example.com") {
+			t.Fatalf("dry run message leaked a hostname-shaped request id")
+		}
+	})
 }
 
 func TestBunnyConfigValidation(t *testing.T) {

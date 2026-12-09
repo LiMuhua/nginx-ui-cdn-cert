@@ -25,7 +25,10 @@ const (
 	ucloudEndpointHost = "api.ucloud.cn"
 
 	ucloudDomainPageLimit = 100
-	ucloudDomainMaxPages  = 100
+
+	// ucloudDuplicateCertRetCode is returned by AddCertificate when a
+	// certificate with the same name already exists.
+	ucloudDuplicateCertRetCode = 8030
 
 	fieldUCloudPublicKey  = "public_key"
 	fieldUCloudPrivateKey = "private_key"
@@ -144,10 +147,9 @@ func (p *ucloudProvider) Push(ctx context.Context, cfg providerConfig, cert sdk.
 		if ctx.Err() != nil {
 			return deployResult{}, errDeployCanceled
 		}
-		failure, annotate := ucloudFailure(err, c.PublicKey)
-		if annotate {
-			return deployResult{}, &domainFailure{entry: 1, err: failure}
-		}
+		// The upload is one operation for the whole certificate, not a
+		// per-domain entry, so it is never annotated with a domain index.
+		failure, _ := ucloudFailure(err, c.PublicKey)
 		return deployResult{}, failure
 	}
 	if ctx.Err() != nil {
@@ -271,22 +273,19 @@ func ucloudSignature(params map[string]string, privateKey string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// listDomains pages through GetUcdnDomainInfoList. Current UCloud docs describe
-// PageIndex/PageSize while older deployments accept Offset/Limit; both pairs
-// are sent with the same page window so either server generation addresses the
-// same records. TotalCount and a short page both end the loop, and the page cap
-// prevents an unbounded loop against a misbehaving API.
+// listDomains pages through GetUcdnDomainInfoList with the documented
+// PageIndex (1-based) and PageSize parameters. The loop ends at a short or
+// empty page, or once TotalCount records have been seen, so the whole domain
+// list is read without an arbitrary page cap.
 func (c *ucloudClient) listDomains(ctx context.Context) (*ucloudDomainList, error) {
 	result := &ucloudDomainList{domainIDs: map[string]string{}}
 	seen := 0
 
-	for page := 0; page < ucloudDomainMaxPages; page++ {
+	for pageIndex := 1; ; pageIndex++ {
 		params := map[string]string{
 			"Action":    "GetUcdnDomainInfoList",
-			"PageIndex": strconv.Itoa(page + 1),
+			"PageIndex": strconv.Itoa(pageIndex),
 			"PageSize":  strconv.Itoa(ucloudDomainPageLimit),
-			"Offset":    strconv.Itoa(page * ucloudDomainPageLimit),
-			"Limit":     strconv.Itoa(ucloudDomainPageLimit),
 		}
 		if c.projectID != "" {
 			params["ProjectId"] = c.projectID
@@ -324,13 +323,10 @@ func (c *ucloudClient) listDomains(ctx context.Context) (*ucloudDomainList, erro
 			result.domainIDs[domain] = item.DomainID
 		}
 
-		if pageLength == 0 {
+		if pageLength < ucloudDomainPageLimit {
 			break
 		}
 		if body.TotalCount > 0 && seen >= body.TotalCount {
-			break
-		}
-		if pageLength < ucloudDomainPageLimit && body.TotalCount == 0 {
 			break
 		}
 	}
@@ -354,7 +350,8 @@ func (c *ucloudClient) addCertificate(ctx context.Context, certName, chain, priv
 	_, requestID, err := c.call(ctx, params)
 	if err != nil {
 		var apiErr *ucloudAPIError
-		if errors.As(err, &apiErr) && apiErr.DuplicateCertName &&
+		if errors.As(err, &apiErr) &&
+			(apiErr.RetCode == ucloudDuplicateCertRetCode || apiErr.DuplicateCertName) &&
 			apiErr.HTTPStatus >= 200 && apiErr.HTTPStatus < 500 &&
 			!ucloudAuthRetCode(apiErr.RetCode) {
 			// The deterministic name is derived from the full chain, so an
@@ -488,7 +485,7 @@ func (c *ucloudClient) call(ctx context.Context, params map[string]string) ([]by
 }
 
 func ucloudResponseRequestID(header http.Header) string {
-	for _, name := range []string{"X-Ucloud-Request-Id", "X-Request-Id", "RequestId"} {
+	for _, name := range []string{"X-UCLOUD-REQUEST-UUID", "X-Ucloud-Request-Id", "X-Request-Id", "RequestId"} {
 		if value := safeRequestID(header.Get(name)); value != "" {
 			return value
 		}
@@ -504,7 +501,7 @@ func ucloudClassifyMessage(message string) (domain, certificate, duplicateCertNa
 		"domain not exist", "domain does not exist", "domain not found", "no such domain",
 		"invalid domain", "域名不存在", "域名未找到", "域名错误")
 	certificate = containsAny(text, "certificate", "证书", "https")
-	duplicateCertName = containsAny(text, "duplicate", "already exist", "already exists", "重复", "已存在") &&
+	duplicateCertName = containsAny(text, "duplicate", "already exist", "already exists", "重复", "已存在", "已经存在") &&
 		containsAny(text, "certname", "cert name", "certificate", "证书", "名称")
 	return domain, certificate, duplicateCertName
 }
@@ -582,13 +579,25 @@ func ucloudFailure(err error, publicKey string) (error, bool) {
 		ucloudTargetKind, safeCode(info.code()), info.statusCode, info.requestID)
 
 	switch {
-	case info.retCode == 170 || info.retCode == 171:
+	case info.retCode == 170:
+		// The client always signs the request, so a missing signature is a
+		// plugin defect rather than a user credential problem.
+		return sdk.Internal(ucloudMissingSignatureMessage(info.code())), false
+	case info.retCode == 171:
 		return sdk.InvalidConfig(fieldUCloudPrivateKey,
 			ucloudCredentialMessage(fieldUCloudPrivateKey, info.code())), false
-	case info.retCode == 172 || info.retCode == 174 || info.retCode == 293 ||
-		info.retCode == 294 || info.retCode == 295 || info.retCode == 299:
+	case info.retCode == 172 || info.retCode == 293 || info.retCode == 299:
 		return sdk.InvalidConfig(fieldUCloudPublicKey,
 			ucloudCredentialMessage(fieldUCloudPublicKey, info.code())), false
+	case info.retCode == 174:
+		return sdk.InvalidConfig(fieldUCloudPublicKey,
+			ucloudTokenMessage(info.code())), false
+	case info.retCode == 294:
+		return sdk.InvalidConfig(fieldUCloudPublicKey,
+			ucloudSourceIPMessage(info.code())), false
+	case info.retCode == 295:
+		return sdk.InvalidConfig(fieldUCloudPublicKey,
+			ucloudSecurityLockMessage(info.code())), false
 	case info.retCode == 292:
 		return sdk.InvalidConfig(fieldUCloudProjectID,
 			ucloudProjectMessage(info.code())), false
@@ -616,6 +625,38 @@ func ucloudCredentialMessage(field, code string) string {
 		return fmt.Sprintf("UCloud CDN rejected the %s (%s). %s", what, safe, hint)
 	}
 	return fmt.Sprintf("UCloud CDN rejected the %s. %s", what, hint)
+}
+
+func ucloudMissingSignatureMessage(code string) string {
+	message := "UCloud CDN rejected the request because the signature was missing. This is a plugin defect, not a credential problem; update the plugin"
+	if safe := safeCode(code); safe != "" {
+		message += fmt.Sprintf(" (%s)", safe)
+	}
+	return message
+}
+
+func ucloudTokenMessage(code string) string {
+	message := "UCloud CDN did not receive a valid API token. Check that the Public Key is enabled and permitted to manage CDN certificates"
+	if safe := safeCode(code); safe != "" {
+		message += fmt.Sprintf(" (%s)", safe)
+	}
+	return message
+}
+
+func ucloudSourceIPMessage(code string) string {
+	message := "UCloud CDN denied this server's IP address. Add the server's public IP to the API key's IP allowlist in the UCloud console"
+	if safe := safeCode(code); safe != "" {
+		message += fmt.Sprintf(" (%s)", safe)
+	}
+	return message
+}
+
+func ucloudSecurityLockMessage(code string) string {
+	message := "UCloud CDN locked API access for this account after security checks. Unlock the account in the UCloud console or contact UCloud support"
+	if safe := safeCode(code); safe != "" {
+		message += fmt.Sprintf(" (%s)", safe)
+	}
+	return message
 }
 
 func ucloudProjectMessage(code string) string {
