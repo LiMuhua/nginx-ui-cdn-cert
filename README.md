@@ -1,9 +1,9 @@
 # CDN 证书部署
 
 > **Warning / 警告**
-> 只有阿里云 CDN 经过真实 API 实测。腾讯云、华为云、Cloudflare、百度智能云、火山引擎、七牛云、Bunny、UCloud 适配器基于官方文档实现，未使用真实账号验证，属于实验性功能。请先使用试运行和测试域名验证。
+> 本插件以阿里云 CDN 为主要使用目标；其他厂商适配器基于官方文档实现，属于实验性功能。本次构建没有使用任何真实厂商账号进行 API 验证，请先使用试运行和测试域名验证。
 >
-> Only Aliyun CDN has been tested against the real API. The other provider adapters are implemented from official documentation and are experimental; verify with a dry run and a test domain first.
+> Aliyun CDN is the primary target for actual use. The other provider adapters are experimental and implemented from official documentation. No live vendor account was used to verify any provider API in this build; verify with a dry run and a test domain first.
 
 ## 功能
 
@@ -19,7 +19,7 @@
 
 | 目标类型 | 厂商 | 状态 | 说明 |
 | --- | --- | --- | --- |
-| `aliyun-cdn` | Aliyun CDN | 已验证（真实 API） | 国内站默认 `cn-hangzhou`；国际站使用 `ap-southeast-1`。 |
+| `aliyun-cdn` | Aliyun CDN | 主要目标 | 国内站默认 `cn-hangzhou`；国际站使用 `ap-southeast-1`。本次构建未做真实账号验证。 |
 | `tencent-cdn` | Tencent Cloud CDN | 实验性 | 基于官方文档实现，未使用真实账号验证。 |
 | `huawei-cdn` | Huawei Cloud CDN | 实验性 | 支持企业项目 ID。证书链或私钥格式被拒绝时返回 `CDN.0414`；部分账号要求 RSA 私钥 PEM，重试前请转换私钥格式。 |
 | `cloudflare-cdn` | Cloudflare CDN | 实验性 | 使用 Zone 自定义证书，Zone 需要 Business 或 Enterprise 套餐。 |
@@ -29,7 +29,7 @@
 | `bunny-cdn` | Bunny CDN | 实验性 | 每个目标填写一个数字 Pull Zone ID。 |
 | `ucloud-cdn` | UCloud CDN | 实验性 | 通过 `GetUcdnDomainInfoList` 按 `PageIndex`（从 1 开始）分页读取全部域名后匹配。 |
 
-除阿里云外，其余适配器都应在测试域名上先试运行、再真实推送，并核对控制台结果。
+所有目标（包括阿里云）都应在测试域名上先试运行、再真实推送，并核对控制台结果。
 
 ## 工作原理
 
