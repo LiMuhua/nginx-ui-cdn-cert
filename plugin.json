@@ -3,7 +3,7 @@
   "id": "io.github.limuhua.cdn-cert",
   "name": "CDN Certificate Deploy",
   "version": "2.0.0",
-  "description": "Deploy Nginx UI certificates to Aliyun, Tencent Cloud, Huawei Cloud, Cloudflare, Baidu AI Cloud, Volcengine, Qiniu, Bunny and UCloud CDN; only Aliyun CDN is tested, other providers are experimental.",
+  "description": "Deploy Nginx UI certificates to Aliyun, Tencent Cloud, Huawei Cloud, Cloudflare, Baidu AI Cloud, Volcengine, Qiniu, Bunny and UCloud CDN; Aliyun CDN is the primary target, other providers are experimental, and this build was not verified against live vendor accounts.",
   "author": "LiMuhua",
   "api_version": 1,
   "min_nginx_ui_version": "3.0.0",
@@ -13,7 +13,7 @@
   "i18n": {
     "zh_CN": {
       "name": "CDN 证书部署",
-      "description": "把 Nginx UI 证书部署到阿里云、腾讯云、华为云、Cloudflare、百度智能云、火山引擎、七牛云、Bunny、UCloud 共 9 家 CDN；仅阿里云 CDN 经过真实 API 实测，其他厂商为实验性适配。",
+      "description": "把 Nginx UI 证书部署到阿里云、腾讯云、华为云、Cloudflare、百度智能云、火山引擎、七牛云、Bunny、UCloud 共 9 家 CDN；以阿里云 CDN 为主要目标，其他厂商为实验性适配；本次构建未使用真实厂商账号验证。",
       "permission_reasons": {
         "cert.deploy": "Nginx UI 部署证书时，插件需要接收证书与私钥，才能上传到所选 CDN。",
         "network": "插件需要调用所选 CDN 厂商的 API，把证书设置到配置的加速域名。"
