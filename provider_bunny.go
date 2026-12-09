@@ -131,16 +131,19 @@ func (p *bunnyProvider) DryRun(ctx context.Context, cfg providerConfig) (deployR
 	}
 
 	result := deployResult{requestID: zone.requestID}
-	result.sslStatus = "no certificate"
-	if zone.hasCertificate {
-		result.sslStatus = "certificate configured"
-	}
 	present := 0
+	certified := 0
 	for _, domain := range c.CDNDomains {
-		if _, ok := zone.hostnames[domain]; ok {
-			present++
+		hasCertificate, ok := zone.hostnames[domain]
+		if !ok {
+			continue
+		}
+		present++
+		if hasCertificate {
+			certified++
 		}
 	}
+	result.sslStatus = bunnyCertificateStatus(certified, len(c.CDNDomains))
 	result.domainStatus = fmt.Sprintf("%d of %d target hostnames present", present, len(c.CDNDomains))
 	return result, nil
 }
@@ -197,7 +200,7 @@ func (p *bunnyProvider) Push(ctx context.Context, cfg providerConfig, cert sdk.D
 			if ctx.Err() != nil {
 				return deployResult{}, errDeployCanceled
 			}
-			hostnames[domain] = struct{}{}
+			hostnames[domain] = false
 			if result.requestID == "" {
 				result.requestID = requestID
 			}
@@ -220,6 +223,7 @@ func (p *bunnyProvider) Push(ctx context.Context, cfg providerConfig, cert sdk.D
 		if ctx.Err() != nil {
 			return deployResult{}, errDeployCanceled
 		}
+		hostnames[domain] = true
 		if result.requestID == "" {
 			result.requestID = requestID
 		}
@@ -228,9 +232,9 @@ func (p *bunnyProvider) Push(ctx context.Context, cfg providerConfig, cert sdk.D
 }
 
 type bunnyPullZone struct {
-	requestID      string
-	hostnames      map[string]struct{}
-	hasCertificate bool
+	requestID string
+	// hostnames maps a normalized hostname to its HasCertificate flag.
+	hostnames map[string]bool
 }
 
 // bunnyAPIError is the classified error body. ErrorKey and flags survive; the
@@ -277,11 +281,11 @@ type bunnyAddCertificateRequest struct {
 	CertificateKey string `json:"CertificateKey"`
 }
 
-// getPullZone is the dry-run read and the push refresh. Only hostname values
-// and certificate presence are retained; the certificate material the API may
-// return is discarded.
+// getPullZone is the dry-run read and the push refresh. It requests the plain
+// pull-zone response and reads certificate presence from each hostname's
+// HasCertificate flag, so certificate material and keys are never downloaded.
 func (c *bunnyClient) getPullZone(ctx context.Context, pullZoneID string) (*bunnyPullZone, error) {
-	path := "/pullzone/" + url.PathEscape(pullZoneID) + "?includeCertificate=true"
+	path := "/pullzone/" + url.PathEscape(pullZoneID)
 	raw, requestID, err := c.call(ctx, http.MethodGet, path, nil, false)
 	if err != nil {
 		return nil, err
@@ -289,22 +293,21 @@ func (c *bunnyClient) getPullZone(ctx context.Context, pullZoneID string) (*bunn
 
 	var body struct {
 		Hostnames []struct {
-			Value string `json:"Value"`
+			Value          string `json:"Value"`
+			HasCertificate bool   `json:"HasCertificate"`
 		} `json:"Hostnames"`
-		Certificate json.RawMessage `json:"Certificate"`
 	}
 	if err := json.Unmarshal(raw, &body); err != nil {
 		return nil, errProviderUnreadable
 	}
 
 	zone := &bunnyPullZone{
-		requestID:      requestID,
-		hostnames:      map[string]struct{}{},
-		hasCertificate: bunnyHasCertificate(body.Certificate),
+		requestID: requestID,
+		hostnames: map[string]bool{},
 	}
 	for _, hostname := range body.Hostnames {
 		if value := normalizeDomain(hostname.Value); value != "" {
-			zone.hostnames[value] = struct{}{}
+			zone.hostnames[value] = hostname.HasCertificate
 		}
 	}
 	return zone, nil
@@ -434,12 +437,17 @@ func bunnyHostnameRelated(errorKey, message, field string) bool {
 	return containsAny(text, "hostname", "host name", "host_name", "domain name")
 }
 
-func bunnyHasCertificate(raw json.RawMessage) bool {
-	trimmed := bytes.TrimSpace(raw)
-	if len(trimmed) == 0 || string(trimmed) == "null" || string(trimmed) == "{}" {
-		return false
+// bunnyCertificateStatus describes certificate presence across the configured
+// domains only: all, some, or none.
+func bunnyCertificateStatus(certified, total int) string {
+	switch {
+	case certified == 0:
+		return "no certificate"
+	case certified == total:
+		return "certificate configured on all target hostnames"
+	default:
+		return fmt.Sprintf("certificate configured on %d of %d target hostnames", certified, total)
 	}
-	return true
 }
 
 type bunnyErrorInfo struct {

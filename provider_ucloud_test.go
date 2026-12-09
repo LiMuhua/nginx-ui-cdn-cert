@@ -3,7 +3,9 @@ package main
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"testing"
@@ -71,6 +73,58 @@ func ucloudErrorResponse(httpStatus, retCode int, requestID, message string) *ht
 	})
 }
 
+// ucloudPagingFake serves GetUcdnDomainInfoList pages using the PageIndex and
+// PageSize values from each request, so the test proves the client reads the
+// page the server actually addresses.
+type ucloudPagingFake struct {
+	domains   []ucloudTestDomain
+	requestID string
+	calls     []apiCall
+}
+
+func (f *ucloudPagingFake) Do(req *http.Request) (*http.Response, error) {
+	var raw []byte
+	if req.Body != nil {
+		defer req.Body.Close()
+		var err error
+		raw, err = io.ReadAll(req.Body)
+		if err != nil {
+			return nil, err
+		}
+	}
+	form, err := url.ParseQuery(string(raw))
+	if err != nil {
+		return nil, err
+	}
+	f.calls = append(f.calls, apiCall{
+		action:     form.Get("Action"),
+		method:     req.Method,
+		form:       form,
+		url:        req.URL,
+		header:     req.Header.Clone(),
+		getBodyNil: req.GetBody == nil,
+	})
+
+	pageIndex, _ := strconv.Atoi(form.Get("PageIndex"))
+	pageSize, _ := strconv.Atoi(form.Get("PageSize"))
+	if pageIndex < 1 {
+		pageIndex = 1
+	}
+	if pageSize < 1 {
+		pageSize = 20
+	}
+	start := (pageIndex - 1) * pageSize
+	if start > len(f.domains) {
+		start = len(f.domains)
+	}
+	end := start + pageSize
+	if end > len(f.domains) {
+		end = len(f.domains)
+	}
+	page := f.domains[start:end]
+	return ucloudDomainListResponse(f.requestID, len(f.domains), page), nil
+}
+
 // TestUCloudSignatureMatchesFixedVector pins the sorted name+value SHA1
 // signing, including a space and a plus sign in a raw value; URL escaping must
 // not enter the signature. The expected value is a hard-coded constant for
@@ -107,15 +161,21 @@ func TestUCloudDryRunPagesAndFindsDomains(t *testing.T) {
 	cert := makeTestCertificate(t, []string{"a.example.com", "b.example.com"})
 	values := ucloudValues()
 	values[fieldCDNDomain] = "a.example.com,b.example.com"
-	fake := &fakeCDN{responses: []*http.Response{
-		ucloudDomainListResponse("req-page1", 3, []ucloudTestDomain{
-			{domain: "a.example.com", id: "ucdn-a"},
-		}),
-		ucloudDomainListResponse("req-page2", 3, []ucloudTestDomain{
-			{domain: "b.example.com", id: "ucdn-b"},
-			{domain: "other.example.com", id: "ucdn-other"},
-		}),
-	}}
+
+	const domainCount = 120
+	domains := make([]ucloudTestDomain, 0, domainCount)
+	for i := 0; i < domainCount; i++ {
+		domains = append(domains, ucloudTestDomain{
+			domain: "domain-" + strconv.Itoa(i) + ".example.com",
+			id:     "ucdn-" + strconv.Itoa(i),
+		})
+	}
+	// One target on the first page and one on the second, which is beyond the
+	// first 100 domains and only returned when PageIndex is honored.
+	domains[0] = ucloudTestDomain{domain: "a.example.com", id: "ucdn-a"}
+	domains[105] = ucloudTestDomain{domain: "b.example.com", id: "ucdn-b"}
+
+	fake := &ucloudPagingFake{domains: domains, requestID: "req-page1"}
 	handler := handlerForProvider(&ucloudProvider{newDoer: func() httpDoer { return fake }})
 
 	message, err := handler.Push(context.Background(), deployRequestForKind(ucloudTargetKind, values, cert, true))
@@ -141,26 +201,15 @@ func TestUCloudDryRunPagesAndFindsDomains(t *testing.T) {
 		if got := call.form.Get("PublicKey"); got != ucloudTestPublicKey {
 			t.Fatalf("page %d PublicKey was not sent", i+1)
 		}
-		if got := call.form.Get("Limit"); got != "100" {
-			t.Fatalf("page %d Limit = %q, want 100", i+1, got)
-		}
-		if got := call.form.Get("PageSize"); got != "100" {
-			t.Fatalf("page %d PageSize = %q, want 100", i+1, got)
+		if got := call.form.Get("PageSize"); got != strconv.Itoa(ucloudDomainPageLimit) {
+			t.Fatalf("page %d PageSize = %q, want %d", i+1, got, ucloudDomainPageLimit)
 		}
 		if got := call.form.Get("PageIndex"); got != strconv.Itoa(i+1) {
-			t.Fatalf("page %d PageIndex = %q", i+1, got)
+			t.Fatalf("page %d PageIndex = %q, want %d", i+1, got, i+1)
 		}
-	}
-	if got := fake.calls[0].form.Get("Offset"); got != "0" {
-		t.Fatalf("first Offset = %q, want 0", got)
-	}
-	if got := fake.calls[1].form.Get("Offset"); got != "100" {
-		t.Fatalf("second Offset = %q, want 100", got)
-	}
-	if got := fake.calls[1].form.Get("PageIndex"); got != "2" {
-		t.Fatalf("second PageIndex = %q, want 2", got)
-	}
-	for _, call := range fake.calls {
+		if call.form.Has("Offset") || call.form.Has("Limit") {
+			t.Fatalf("page %d still sends Offset/Limit", i+1)
+		}
 		assertUCloudFormSignature(t, call)
 	}
 
@@ -173,7 +222,7 @@ func TestUCloudDryRunPagesAndFindsDomains(t *testing.T) {
 	}
 	assertNoSecrets(t, message,
 		ucloudTestPublicKey, ucloudTestPrivateKey, values[fieldCDNDomain],
-		"a.example.com", "b.example.com", "other.example.com",
+		"a.example.com", "b.example.com",
 		cert.keyPEM, cert.certPEM, cert.chainPEM,
 	)
 }
@@ -327,19 +376,188 @@ func TestUCloudDuplicateCertificateNameContinuesToBind(t *testing.T) {
 	)
 }
 
+func TestUCloudRequestUUIDHeader(t *testing.T) {
+	cert := makeTestCertificate(t, []string{"cdn.example.com"})
+	values := ucloudValues()
+
+	const uuid = "123e4567-e89b-12d3-a456-426614174000"
+	response := ucloudDomainListResponse("", 1, []ucloudTestDomain{
+		{domain: "cdn.example.com", id: "ucdn-a"},
+	})
+	response.Header.Set("X-UCLOUD-REQUEST-UUID", uuid)
+	// A hostile fallback must never win over the real header.
+	response.Header.Set("X-Request-Id", "cdn.example.com")
+
+	fake := &fakeCDN{responses: []*http.Response{response}}
+	handler := handlerForProvider(&ucloudProvider{newDoer: func() httpDoer { return fake }})
+
+	message, err := handler.Push(context.Background(), deployRequestForKind(ucloudTargetKind, values, cert, true))
+	if err != nil {
+		t.Fatalf("Push returned %v", err)
+	}
+	if !strings.Contains(message, uuid) {
+		t.Fatalf("dry run message does not contain the UUID request id")
+	}
+	assertNoSecrets(t, message,
+		ucloudTestPublicKey, ucloudTestPrivateKey, values[fieldCDNDomain],
+		cert.keyPEM, cert.certPEM, cert.chainPEM,
+	)
+}
+
+func TestUCloudDuplicateCertificateNameVariants(t *testing.T) {
+	cases := []struct {
+		name    string
+		retCode int
+		message string
+	}{
+		{
+			name:    "english already exists",
+			retCode: 9009,
+			message: "certificate name already exists",
+		},
+		{
+			name:    "chinese 已存在",
+			retCode: 9009,
+			message: "证书名称已存在",
+		},
+		{
+			name:    "chinese 已经存在",
+			retCode: 9009,
+			message: "证书已经存在",
+		},
+		{
+			name:    "known duplicate RetCode without message text",
+			retCode: ucloudDuplicateCertRetCode,
+			message: "remote-marker",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cert := makeTestCertificate(t, []string{"a.example.com", "b.example.com"})
+			values := ucloudValues()
+			values[fieldCDNDomain] = "a.example.com,b.example.com"
+			fake := &fakeCDN{responses: []*http.Response{
+				ucloudDomainListResponse("req-list", 2, []ucloudTestDomain{
+					{domain: "a.example.com", id: "ucdn-a"},
+					{domain: "b.example.com", id: "ucdn-b"},
+				}),
+				ucloudErrorResponse(http.StatusOK, tc.retCode, "req-upload", tc.message),
+				ucloudSuccessResponse("req-bind-a"),
+				ucloudSuccessResponse("req-bind-b"),
+			}}
+			handler := handlerForProvider(&ucloudProvider{newDoer: func() httpDoer { return fake }})
+
+			message, err := handler.Push(context.Background(), deployRequestForKind(ucloudTargetKind, values, cert, false))
+			if err != nil {
+				t.Fatalf("Push returned %v", err)
+			}
+			if len(fake.calls) != 4 {
+				t.Fatalf("API calls = %d, want 4 and both binds after a duplicate certificate name", len(fake.calls))
+			}
+			if strings.Contains(message, "remote-marker") {
+				t.Fatalf("success message leaked remote text")
+			}
+			assertNoSecrets(t, message,
+				ucloudTestPublicKey, ucloudTestPrivateKey, values[fieldCDNDomain],
+				"a.example.com", "b.example.com", cert.keyPEM, cert.certPEM, cert.chainPEM,
+			)
+		})
+	}
+}
+
+func TestUCloudAuthRetCodeWithDuplicateTextIsNotSwallowed(t *testing.T) {
+	cases := []struct {
+		name    string
+		retCode int
+		field   string
+	}{
+		{name: "signature error", retCode: 171, field: fieldUCloudPrivateKey},
+		{name: "token missing", retCode: 174, field: fieldUCloudPublicKey},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cert := makeTestCertificate(t, []string{"a.example.com"})
+			values := ucloudValues()
+			values[fieldCDNDomain] = "a.example.com"
+			fake := &fakeCDN{responses: []*http.Response{
+				ucloudDomainListResponse("req-list", 1, []ucloudTestDomain{
+					{domain: "a.example.com", id: "ucdn-a"},
+				}),
+				ucloudErrorResponse(http.StatusOK, tc.retCode, "req-upload", "certificate name already exists"),
+			}}
+			handler := handlerForProvider(&ucloudProvider{newDoer: func() httpDoer { return fake }})
+
+			_, err := handler.Push(context.Background(), deployRequestForKind(ucloudTargetKind, values, cert, false))
+			assertInvalidConfigError(t, err, tc.field)
+			if strings.Contains(err.Error(), "entry ") {
+				t.Fatalf("auth failure was annotated as a domain entry")
+			}
+			if len(fake.calls) != 2 {
+				t.Fatalf("API calls = %d, want 2 (the upload must stop before binding)", len(fake.calls))
+			}
+			if strings.Contains(err.Error(), "already exists") ||
+				strings.Contains(err.Error(), values[fieldCDNDomain]) {
+				t.Fatalf("error leaked remote text or the domain")
+			}
+			assertNoSecrets(t, err.Error(),
+				ucloudTestPublicKey, ucloudTestPrivateKey, values[fieldCDNDomain],
+				cert.keyPEM, cert.certPEM, cert.chainPEM,
+			)
+		})
+	}
+}
+
+func TestUCloudBindFailureAtSecondEntryIsAnnotated(t *testing.T) {
+	cert := makeTestCertificate(t, []string{"a.example.com", "b.example.com", "c.example.com"})
+	values := ucloudValues()
+	values[fieldCDNDomain] = "a.example.com,b.example.com,c.example.com"
+	fake := &fakeCDN{responses: []*http.Response{
+		ucloudDomainListResponse("req-list", 3, []ucloudTestDomain{
+			{domain: "a.example.com", id: "ucdn-a"},
+			{domain: "b.example.com", id: "ucdn-b"},
+			{domain: "c.example.com", id: "ucdn-c"},
+		}),
+		ucloudSuccessResponse("req-upload"),
+		ucloudSuccessResponse("req-bind-a"),
+		ucloudErrorResponse(http.StatusOK, 9001, "req-bind-b", "domain not exist"),
+	}}
+	handler := handlerForProvider(&ucloudProvider{newDoer: func() httpDoer { return fake }})
+
+	_, err := handler.Push(context.Background(), deployRequestForKind(ucloudTargetKind, values, cert, false))
+	assertInvalidConfigError(t, err, fieldCDNDomain)
+	if !strings.Contains(err.Error(), "entry 2 of 3") {
+		t.Fatalf("error does not identify the failing bind entry")
+	}
+	if len(fake.calls) != 4 {
+		t.Fatalf("API calls = %d, want 4 (list, upload, first bind, failing second bind)", len(fake.calls))
+	}
+	if strings.Contains(err.Error(), values[fieldCDNDomain]) {
+		t.Fatalf("error leaked the domain")
+	}
+	assertNoSecrets(t, err.Error(),
+		ucloudTestPublicKey, ucloudTestPrivateKey, values[fieldCDNDomain],
+		"a.example.com", "b.example.com", "c.example.com",
+		cert.keyPEM, cert.certPEM, cert.chainPEM,
+	)
+}
+
 func TestUCloudMapsErrors(t *testing.T) {
 	cert := makeTestCertificate(t, []string{"a.example.com"})
 	values := ucloudValues()
 	values[fieldCDNDomain] = "a.example.com"
 
 	cases := []struct {
-		name      string
-		status    int
-		retCode   int
-		message   string
-		wantCode  int
-		wantField string
-		annotated bool
+		name       string
+		status     int
+		retCode    int
+		message    string
+		wantCode   int
+		wantField  string
+		annotated  bool
+		wantText   string
+		rejectText string
 	}{
 		{
 			name:      "HTTP unauthorized",
@@ -364,12 +582,57 @@ func TestUCloudMapsErrors(t *testing.T) {
 			wantField: fieldUCloudPublicKey,
 		},
 		{
+			name:      "public key not authorized for project",
+			status:    http.StatusOK,
+			retCode:   293,
+			message:   "remote-marker",
+			wantCode:  protocol.CodeInvalidConfig,
+			wantField: fieldUCloudPublicKey,
+		},
+		{
 			name:      "IAM permission",
 			status:    http.StatusOK,
 			retCode:   299,
 			message:   "IAM permission check failed",
 			wantCode:  protocol.CodeInvalidConfig,
 			wantField: fieldUCloudPublicKey,
+		},
+		{
+			name:       "missing signature is a plugin defect",
+			status:     http.StatusOK,
+			retCode:    170,
+			message:    "remote-marker",
+			wantCode:   protocol.CodeInternalError,
+			wantText:   "plugin defect",
+			rejectText: "rejected the Private Key",
+		},
+		{
+			name:       "missing token is a token problem",
+			status:     http.StatusOK,
+			retCode:    174,
+			message:    "remote-marker",
+			wantCode:   protocol.CodeInvalidConfig,
+			wantField:  fieldUCloudPublicKey,
+			wantText:   "API token",
+			rejectText: "rejected the Public Key",
+		},
+		{
+			name:      "source IP denied",
+			status:    http.StatusOK,
+			retCode:   294,
+			message:   "remote-marker",
+			wantCode:  protocol.CodeInvalidConfig,
+			wantField: fieldUCloudPublicKey,
+			wantText:  "IP allowlist",
+		},
+		{
+			name:      "security lock",
+			status:    http.StatusOK,
+			retCode:   295,
+			message:   "remote-marker",
+			wantCode:  protocol.CodeInvalidConfig,
+			wantField: fieldUCloudPublicKey,
+			wantText:  "security",
 		},
 		{
 			name:      "project does not exist",
@@ -380,13 +643,13 @@ func TestUCloudMapsErrors(t *testing.T) {
 			wantField: fieldUCloudProjectID,
 		},
 		{
-			name:      "domain related",
+			name:      "domain related upload error is not entry annotated",
 			status:    http.StatusOK,
 			retCode:   9001,
 			message:   "domain not exist",
 			wantCode:  protocol.CodeInvalidConfig,
 			wantField: fieldCDNDomain,
-			annotated: true,
+			annotated: false,
 		},
 		{
 			name:     "certificate related",
@@ -435,6 +698,12 @@ func TestUCloudMapsErrors(t *testing.T) {
 			}
 			if tc.annotated && !strings.Contains(err.Error(), "entry 1 of 1") {
 				t.Fatalf("error does not identify the failing entry")
+			}
+			if tc.wantText != "" && !strings.Contains(err.Error(), tc.wantText) {
+				t.Fatalf("error does not contain %q", tc.wantText)
+			}
+			if tc.rejectText != "" && strings.Contains(err.Error(), tc.rejectText) {
+				t.Fatalf("error contains the misleading text %q", tc.rejectText)
 			}
 			if strings.Contains(err.Error(), "remote-marker") ||
 				strings.Contains(err.Error(), values[fieldCDNDomain]) {

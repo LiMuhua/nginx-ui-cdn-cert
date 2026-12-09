@@ -259,14 +259,16 @@ func TestHTTPDoerDoesNotFollowRedirects(t *testing.T) {
 
 func TestSafeRequestIDRejectsHostAndURLShapes(t *testing.T) {
 	cases := map[string]string{
-		"abc-123_DEF":           "abc-123_DEF",
-		"a.b:c":                 "",
-		"cdn.example.com":       "",
-		"https://example.com":   "",
-		"a b":                   "",
-		"a\nb":                  "",
-		strings.Repeat("a", 64): strings.Repeat("a", 64),
-		strings.Repeat("a", 65): "",
+		"abc-123_DEF":                          "abc-123_DEF",
+		"123e4567-e89b-12d3-a456-426614174000": "123e4567-e89b-12d3-a456-426614174000",
+		"cf-ray-8f2a1c3d4e5f-SIN":              "cf-ray-8f2a1c3d4e5f-SIN",
+		"a.b:c":                                "",
+		"cdn.example.com":                      "",
+		"https://example.com":                  "",
+		"a b":                                  "",
+		"a\nb":                                 "",
+		strings.Repeat("a", 64):                strings.Repeat("a", 64),
+		strings.Repeat("a", 65):                "",
 	}
 	for value, want := range cases {
 		if got := safeRequestID(value); got != want {
