@@ -49,6 +49,8 @@ func defaultProviders() providerRegistry {
 	qiniu := newQiniuProvider()
 	bunny := newBunnyProvider()
 	ucloud := newUCloudProvider()
+	fastly := newFastlyProvider()
+
 	return providerRegistry{
 		aliyun.Kind():     aliyun,
 		tencent.Kind():    tencent,
@@ -59,6 +61,7 @@ func defaultProviders() providerRegistry {
 		qiniu.Kind():      qiniu,
 		bunny.Kind():      bunny,
 		ucloud.Kind():     ucloud,
+		fastly.Kind():     fastly,
 	}
 }
 

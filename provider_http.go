@@ -18,7 +18,7 @@ const (
 	providerAPITimeout = 30 * time.Second
 	// providerMaxResponseBytes bounds how much of a CDN API response is read.
 	providerMaxResponseBytes = 4 << 20
-	providerUserAgent        = "nginx-ui-cdn-cert/2.0.0"
+	providerUserAgent        = "nginx-ui-cdn-cert/2.1.0"
 )
 
 var (

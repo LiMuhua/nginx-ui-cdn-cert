@@ -23,7 +23,7 @@
 
 ## 插件 ID 与密钥重认证
 
-v2.0.0 的插件 ID 是 `io.github.limuhua.cdn-cert`；旧 ID `io.github.limuhua.aliyun-cdn-cert` 已在 manifest 中声明冲突。现有的 `signing.key` 已用主密钥按新 ID 重新认证，命令为：
+v2.0.0 的插件 ID 是 `io.github.limuhua.cdn-cert`，旧 ID `io.github.limuhua.aliyun-cdn-cert` 不再用于新包。现有的 `signing.key` 已用主密钥按新 ID 重新认证，命令为：
 
 ```bash
 nginx-ui plugin key certify \

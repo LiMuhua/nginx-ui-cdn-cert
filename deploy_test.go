@@ -1248,6 +1248,7 @@ func TestDefaultRegistryContainsExpectedProviders(t *testing.T) {
 		qiniuTargetKind:      qiniuProviderLabel,
 		bunnyTargetKind:      bunnyProviderLabel,
 		ucloudTargetKind:     ucloudProviderLabel,
+		fastlyTargetKind:     fastlyProviderLabel,
 	}
 	if len(registry) != len(want) {
 		t.Fatalf("registry has %d providers, want %d", len(registry), len(want))
