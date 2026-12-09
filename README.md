@@ -234,13 +234,13 @@ openssl s_client -servername cdn.example.com -connect cdn.example.com:443 </dev/
 依赖：
 
 - Go >= 1.27.1（插件 SDK `v0.1.2` 的要求；本次构建使用 Go 1.27.4）。
-- bash、tar，以及 `sha256sum`（macOS 上没有时，`pack.sh` 会回退到 `shasum -a 256`）。
+- bash、tar，以及 `sha256sum`（macOS 上没有时，`scripts/pack.sh` 会回退到 `shasum -a 256`）。
 - 首次构建需要能下载 Go module；版本已锁定在 `go.mod` / `go.sum`。
 
 构建四个平台：
 
 ```bash
-bash build.sh
+bash scripts/build.sh
 ```
 
 脚本使用 `CGO_ENABLED=0` 交叉编译，参数包括 `-trimpath`、`-buildvcs=false`、`-gcflags=all=-l` 和 `-ldflags "-s -w -buildid="`，输出到：
@@ -252,12 +252,12 @@ dist/windows-amd64/aliyun-cdn-cert.exe
 dist/darwin-arm64/aliyun-cdn-cert
 ```
 
-可以通过 `GO` 覆盖 Go 可执行文件，例如 `GO=/path/to/go bash build.sh`。
+可以通过 `GO` 覆盖 Go 可执行文件，例如 `GO=/path/to/go bash scripts/build.sh`。
 
 打包：
 
 ```bash
-bash pack.sh
+bash scripts/pack.sh
 ```
 
 脚本从 `plugin.json` 读取 `id` 和 `version`，组装 `package/`（根目录为 `plugin.json`、`README.md`、`LICENSE` 和 `dist/`），生成：
@@ -272,10 +272,10 @@ tar 使用显式文件列表，不产生 `./` 前缀、绝对路径、`..`、符
 签名：
 
 ```bash
-KEY_DIR=/path/outside/repo SIGNER_DIR=/path/outside/repo bash sign.sh
+KEY_DIR=/path/outside/repo SIGNER_DIR=/path/outside/repo bash scripts/sign.sh
 ```
 
-`KEY_DIR` 必须在仓库外，且包含 `signing.key`；`SIGNER_DIR` 默认等于 `KEY_DIR`，需包含 `plugin.signer` 和 `plugin.signer.minisig`。`sign.sh` 会先检查 `plugin.signer.minisig` 的 trusted comment 是否包含当前 manifest 的 `signer:<id>`，不匹配时直接失败；然后用 `nginx-ui plugin pack` 输出：
+`KEY_DIR` 必须在仓库外，且包含 `signing.key`；`SIGNER_DIR` 默认等于 `KEY_DIR`，需包含 `plugin.signer` 和 `plugin.signer.minisig`。`scripts/sign.sh` 会先检查 `plugin.signer.minisig` 的 trusted comment 是否包含当前 manifest 的 `signer:<id>`，不匹配时直接失败；然后用 `nginx-ui plugin pack` 输出：
 
 ```text
 release/signed/io.github.limuhua.cdn-cert-2.1.0.tar.gz

@@ -1,13 +1,13 @@
 # 签名密钥说明
 
-本目录只放公开材料和使用说明，**不放任何私钥**。`sign.sh` 不生成密钥，只读取仓库外的 `KEY_DIR` 进行签名。
+本目录只放公开材料和使用说明，**不放任何私钥**。`scripts/sign.sh` 不生成密钥，只读取仓库外的 `KEY_DIR` 进行签名。
 
 ## 文件用途
 
 - `primary.pub`：社区插件主密钥的**公开发布者密钥**和信任锚。可以提交、分发或写入 catalog 的 `author_public_key`。插件 ID 从 `io.github.limuhua.aliyun-cdn-cert` 改为 `io.github.limuhua.cdn-cert` 后，主密钥本身没有变化，`primary.pub` 的 key id 保持不变。
 - `primary.key`：主私钥，只做离线备份或放进密码管理器，**绝不提交**到仓库、CI 或聊天记录。
 - `signing.key`：实际签包用的私钥，放在仓库外的 `KEY_DIR`，**绝不提交**。
-- `plugin.signer`、`plugin.signer.minisig`：主密钥认证 `signing.key` 的证书文件，放在仓库外的 `SIGNER_DIR`（默认等于 `KEY_DIR`），由 `sign.sh` 的 `--signer` 参数读取。`plugin.signer.minisig` 的 trusted comment 必须包含 `signer:<plugin.json 中的 id>`；`sign.sh` 会在打包前检查，不匹配时直接失败。
+- `plugin.signer`、`plugin.signer.minisig`：主密钥认证 `signing.key` 的证书文件，放在仓库外的 `SIGNER_DIR`（默认等于 `KEY_DIR`），由 `scripts/sign.sh` 的 `--signer` 参数读取。`plugin.signer.minisig` 的 trusted comment 必须包含 `signer:<plugin.json 中的 id>`；`scripts/sign.sh` 会在打包前检查，不匹配时直接失败。
 - `signing.pub`：签名子密钥的公钥，可随该子密钥的证书一起保存，不属于信任锚。
 
 推荐的仓库外目录布局：
@@ -35,7 +35,7 @@ nginx-ui plugin key certify \
 
 - `--force` 会用新 ID 覆盖 `SIGNER_DIR` 中的 signer 证书；`plugin.signer.minisig` 的 trusted comment 现在是 `signer:io.github.limuhua.cdn-cert`。
 - 旧 ID 的 signer 证书已备份到密钥目录的 `backups/<timestamp>-pre-recert-io.github.limuhua.aliyun-cdn-cert/`，仅作本地回滚参考，**不要发布私钥或备份目录**。
-- 主密钥未更换，`keys/primary.pub` 仍是唯一信任锚。重认证后重新运行 `bash sign.sh` 生成指向新 ID 的签名包。
+- 主密钥未更换，`keys/primary.pub` 仍是唯一信任锚。重认证后重新运行 `bash scripts/sign.sh` 生成指向新 ID 的签名包。
 
 ## 注册信任
 
@@ -55,7 +55,7 @@ nginx-ui plugin key certify \
 完成后，用仓库外的密钥目录签名：
 
 ```bash
-KEY_DIR=/path/outside/repo SIGNER_DIR=/path/outside/repo bash sign.sh
+KEY_DIR=/path/outside/repo SIGNER_DIR=/path/outside/repo bash scripts/sign.sh
 ```
 
 `KEY_DIR` 必须在仓库外（脚本会解析 symlink 后比较，仓库内路径直接拒绝）。输出为 `release/signed/io.github.limuhua.cdn-cert-<version>.tar.gz` 和同名 `.sha256`，basename 与 manifest 一致。签名包共 16 个条目，会包含 `plugin.signer`、`plugin.signer.minisig`、`plugin.sums`、`plugin.sums.minisig`。签名包 `plugin lint` 只有 1 个社区签名 warning（尚未进入官方 catalog），0 error；不会再有 package-file-name warning。
