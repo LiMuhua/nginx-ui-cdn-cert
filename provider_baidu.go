@@ -379,10 +379,12 @@ func baiduEncode(value string) string {
 	return b.String()
 }
 
+// baiduCanonicalHeaders joins the sorted signed headers with "\n" and does
+// not append a trailing newline, matching the official BCE signer.
 func baiduCanonicalHeaders(timestamp string) string {
 	return baiduEncode("content-type") + ":" + baiduEncode(baiduContentType) + "\n" +
 		baiduEncode("host") + ":" + baiduEncode(baiduEndpointHost) + "\n" +
-		baiduEncode("x-bce-date") + ":" + baiduEncode(timestamp) + "\n"
+		baiduEncode("x-bce-date") + ":" + baiduEncode(timestamp)
 }
 
 func baiduCanonicalRequest(method, path, timestamp string) string {
@@ -390,10 +392,12 @@ func baiduCanonicalRequest(method, path, timestamp string) string {
 }
 
 func baiduAuthorization(accessKeyID, secretAccessKey, timestamp, method, path string) string {
-	signingKey := hmacSHA256([]byte(secretAccessKey),
-		[]byte(baiduAuthVersion+"/"+accessKeyID+"/"+timestamp+"/"+baiduAuthExpiry))
+	// The official BCE signer hex-encodes the first HMAC and uses that
+	// lowercase hex string as the key of the second HMAC.
+	signingKey := hex.EncodeToString(hmacSHA256([]byte(secretAccessKey),
+		[]byte(baiduAuthVersion+"/"+accessKeyID+"/"+timestamp+"/"+baiduAuthExpiry)))
 	canonicalRequest := baiduCanonicalRequest(method, path, timestamp)
-	signature := hex.EncodeToString(hmacSHA256(signingKey, []byte(canonicalRequest)))
+	signature := hex.EncodeToString(hmacSHA256([]byte(signingKey), []byte(canonicalRequest)))
 	return baiduAuthVersion + "/" + accessKeyID + "/" + timestamp + "/" + baiduAuthExpiry +
 		"/" + baiduSignedHeaders + "/" + signature
 }
