@@ -1110,16 +1110,22 @@ func TestPushMessageDoesNotEchoCertificateName(t *testing.T) {
 	}
 }
 
-func TestDefaultRegistryContainsOnlyAliyun(t *testing.T) {
+func TestDefaultRegistryContainsExpectedProviders(t *testing.T) {
 	registry := defaultProviders()
-	if len(registry) != 1 {
-		t.Fatalf("registry has %d providers, want 1", len(registry))
+	want := map[string]string{
+		targetKind:        providerLabel,
+		tencentTargetKind: tencentProviderLabel,
 	}
-	p, ok := registry[targetKind]
-	if !ok {
-		t.Fatalf("registry is missing %q", targetKind)
+	if len(registry) != len(want) {
+		t.Fatalf("registry has %d providers, want %d", len(registry), len(want))
 	}
-	if p.Label() != providerLabel {
-		t.Fatalf("provider label = %q", p.Label())
+	for kind, label := range want {
+		p, ok := registry[kind]
+		if !ok {
+			t.Fatalf("registry is missing %q", kind)
+		}
+		if p.Label() != label {
+			t.Fatalf("provider %q label = %q", kind, p.Label())
+		}
 	}
 }

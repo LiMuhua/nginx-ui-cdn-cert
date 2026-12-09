@@ -41,8 +41,10 @@ type providerRegistry map[string]provider
 // defaultProviders is the registry extension point for later vendors.
 func defaultProviders() providerRegistry {
 	aliyun := newAliyunProvider()
+	tencent := newTencentProvider()
 	return providerRegistry{
-		aliyun.Kind(): aliyun,
+		aliyun.Kind():  aliyun,
+		tencent.Kind(): tencent,
 	}
 }
 

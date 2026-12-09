@@ -39,7 +39,8 @@
   ],
   "network_hosts": [
     "cdn.aliyuncs.com",
-    "cdn.ap-southeast-1.aliyuncs.com"
+    "cdn.ap-southeast-1.aliyuncs.com",
+    "cdn.tencentcloudapi.com"
   ],
   "permission_reasons": {
     "cert.deploy": "To receive the certificate and private key when Nginx UI deploys a certificate to an Aliyun CDN target.",
@@ -81,6 +82,37 @@
               "display_name": "证书区域",
               "help_text": "留空默认 cn-hangzhou；国际站填 ap-southeast-1。",
               "required": false
+            }
+          ]
+        }
+      },
+      {
+        "code": "tencent-cdn",
+        "name": "Tencent Cloud CDN",
+        "configuration": {
+          "fields": [
+            {
+              "key": "secret_id",
+              "type": "text",
+              "display_name": "SecretId",
+              "help_text": "腾讯云 API 密钥 SecretId，建议使用只授予 CDN 配置权限的子账号。",
+              "required": true,
+              "secret": true
+            },
+            {
+              "key": "secret_key",
+              "type": "text",
+              "display_name": "SecretKey",
+              "help_text": "SecretId 对应的 SecretKey，由 Nginx UI 加密存储并在界面遮罩。",
+              "required": true,
+              "secret": true
+            },
+            {
+              "key": "cdn_domain",
+              "type": "textarea",
+              "display_name": "CDN 加速域名",
+              "help_text": "每行一个；也支持英文/中文逗号、分号、顿号、空格分隔；1–100 个；全部域名必须被证书覆盖；不能是 IP 字面量。",
+              "required": true
             }
           ]
         }
