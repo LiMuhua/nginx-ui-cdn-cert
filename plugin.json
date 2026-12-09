@@ -41,7 +41,8 @@
     "cdn.aliyuncs.com",
     "cdn.ap-southeast-1.aliyuncs.com",
     "cdn.tencentcloudapi.com",
-    "cdn.myhuaweicloud.com"
+    "cdn.myhuaweicloud.com",
+    "api.cloudflare.com"
   ],
   "permission_reasons": {
     "cert.deploy": "To receive the certificate and private key when Nginx UI deploys a certificate to an Aliyun CDN target.",
@@ -145,6 +146,36 @@
               "display_name": "企业项目 ID",
               "help_text": "可选；填写后请求会带上 enterprise_project_id 查询参数。",
               "required": false
+            },
+            {
+              "key": "cdn_domain",
+              "type": "textarea",
+              "display_name": "CDN 加速域名",
+              "help_text": "每行一个；也支持英文/中文逗号、分号、顿号、空格分隔；1–100 个；全部域名必须被证书覆盖；不能是 IP 字面量。",
+              "required": true
+            }
+          ]
+        }
+      },
+      {
+        "code": "cloudflare-cdn",
+        "name": "Cloudflare CDN",
+        "configuration": {
+          "fields": [
+            {
+              "key": "api_token",
+              "type": "text",
+              "display_name": "API Token",
+              "help_text": "Cloudflare API Token，建议只授予 Zone.Custom Certificates 编辑权限。",
+              "required": true,
+              "secret": true
+            },
+            {
+              "key": "zone_id",
+              "type": "text",
+              "display_name": "Zone ID",
+              "help_text": "域名的 Zone ID，可在 Cloudflare 控制台概览页找到；Zone 自定义证书需要 Business 或 Enterprise 套餐。",
+              "required": true
             },
             {
               "key": "cdn_domain",

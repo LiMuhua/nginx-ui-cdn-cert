@@ -1113,9 +1113,10 @@ func TestPushMessageDoesNotEchoCertificateName(t *testing.T) {
 func TestDefaultRegistryContainsExpectedProviders(t *testing.T) {
 	registry := defaultProviders()
 	want := map[string]string{
-		targetKind:        providerLabel,
-		tencentTargetKind: tencentProviderLabel,
-		huaweiTargetKind:  huaweiProviderLabel,
+		targetKind:           providerLabel,
+		tencentTargetKind:    tencentProviderLabel,
+		huaweiTargetKind:     huaweiProviderLabel,
+		cloudflareTargetKind: cloudflareProviderLabel,
 	}
 	if len(registry) != len(want) {
 		t.Fatalf("registry has %d providers, want %d", len(registry), len(want))
