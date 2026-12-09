@@ -12,6 +12,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -150,10 +151,9 @@ func (p *qiniuProvider) Push(ctx context.Context, cfg providerConfig, cert sdk.D
 		if ctx.Err() != nil {
 			return deployResult{}, errDeployCanceled
 		}
-		failure, annotate := qiniuFailure(err, c.AccessKey)
-		if annotate {
-			return deployResult{}, &domainFailure{entry: 1, err: failure}
-		}
+		// The upload happens before any domain loop, so a rejection there is
+		// never one particular CDN domain's entry.
+		failure, _ := qiniuFailure(err, c.AccessKey)
 		return deployResult{}, failure
 	}
 	if ctx.Err() != nil {
@@ -293,6 +293,7 @@ func (c *qiniuClient) getDomain(ctx context.Context, domain string) (*qiniuDomai
 	}
 
 	var response struct {
+		Name     string `json:"name"`
 		Domain   string `json:"domain"`
 		Protocol string `json:"protocol"`
 	}
@@ -300,8 +301,14 @@ func (c *qiniuClient) getDomain(ctx context.Context, domain string) (*qiniuDomai
 		return nil, errProviderUnreadable
 	}
 
+	// The domain detail API names the domain "name"; older fixtures used
+	// "domain", so accept that only as a fallback.
+	name := response.Name
+	if name == "" {
+		name = response.Domain
+	}
 	detail := &qiniuDomainDetail{requestID: requestID, found: true, protocol: response.Protocol}
-	if response.Domain != "" && normalizeDomain(response.Domain) != domain {
+	if name != "" && normalizeDomain(name) != domain {
 		detail.found = false
 	}
 	return detail, nil
@@ -400,6 +407,7 @@ func (c *qiniuClient) send(ctx context.Context, endpoint, endpointHost, method, 
 	}
 
 	var envelope struct {
+		Code      json.RawMessage `json:"code"`
 		Error     json.RawMessage `json:"error"`
 		ErrorCode json.RawMessage `json:"error_code"`
 	}
@@ -411,13 +419,25 @@ func (c *qiniuClient) send(ctx context.Context, endpoint, endpointHost, method, 
 	} else {
 		parsed = false
 	}
+	// Qiniu returns a numeric "code" (for example 400324) plus a Chinese
+	// "error" message; "error_code" is normally empty. The code wins.
+	codeText := jsonScalarText(envelope.Code)
+	if codeText == "" {
+		codeText = jsonScalarText(envelope.ErrorCode)
+	}
 	errorText := jsonScalarText(envelope.Error)
-	errorCode := jsonScalarText(envelope.ErrorCode)
 
-	if status < 200 || status >= 300 || errorText != "" || errorCode != "" {
+	success := status >= 200 && status < 300
+	if codeText != "" && codeText != "200" {
+		success = false
+	}
+	if codeText == "" && errorText != "" {
+		success = false
+	}
+	if !success {
 		return nil, "", &qiniuAPIError{
-			Code:       qiniuSafeErrorCode(errorCode),
-			Kind:       qiniuClassifyError(errorText, errorCode, status),
+			Code:       qiniuSafeErrorCode(codeText),
+			Kind:       qiniuClassifyError(errorText, codeText, status),
 			RequestID:  requestID,
 			HTTPStatus: status,
 		}
@@ -467,15 +487,31 @@ func qiniuProtocolStatus(protocol string) string {
 	return ""
 }
 
-// qiniuClassifyError maps remote error text to a safe kind. The text is only
-// consulted here; it is discarded by the caller.
-func qiniuClassifyError(errorText, errorCode string, status int) qiniuErrorKind {
-	text := strings.ToLower(strings.TrimSpace(errorText + " " + errorCode))
+// qiniuClassifyError maps the remote error to a safe kind. The numeric code is
+// authoritative; the text (English, Chinese, or a non-numeric code) is only
+// consulted here and is discarded by the caller.
+func qiniuClassifyError(errorText, code string, status int) qiniuErrorKind {
+	if n, ok := qiniuNumericErrorCode(code); ok {
+		switch {
+		case n == 401001:
+			return qiniuErrorSecretKey
+		case n == 401002:
+			return qiniuErrorAccessKey
+		case n == 404001, n == 400095, n == 400412:
+			return qiniuErrorDomain
+		case (n >= 400300 && n <= 400399) || n == 400401:
+			return qiniuErrorCertificate
+		}
+	}
+
+	text := strings.ToLower(strings.TrimSpace(errorText + " " + code))
 	switch {
-	case containsAny(text, "signature", "signaturemismatch", "badsign", "signmismatch", "verifysign",
-		"signerror", "incorrectsign"):
+	case containsAny(text, "签名", "signature", "signaturemismatch", "badsign", "signmismatch",
+		"verifysign", "signerror", "incorrectsign"):
 		return qiniuErrorSecretKey
-	case containsAny(text, "no such domain", "nosuchdomain", "domain not exist", "domainnotexist",
+	case containsAny(text, "私钥", "证书", "cert"):
+		return qiniuErrorCertificate
+	case containsAny(text, "域名", "no such domain", "nosuchdomain", "domain not exist", "domainnotexist",
 		"domain does not exist", "domain not found", "domainnotfound", "invalid domain", "invaliddomain"):
 		return qiniuErrorDomain
 	case strings.Contains(text, "domain") && containsAny(text, "not found", "notfound", "not exist",
@@ -484,8 +520,6 @@ func qiniuClassifyError(errorText, errorCode string, status int) qiniuErrorKind 
 	case containsAny(text, "bad token", "badtoken", "invalid token", "invalidtoken", "token mismatch",
 		"tokenmismatch", "access key", "accesskey", "unknown access"):
 		return qiniuErrorAccessKey
-	case strings.Contains(text, "cert"):
-		return qiniuErrorCertificate
 	}
 
 	if status == 404 {
@@ -497,8 +531,19 @@ func qiniuClassifyError(errorText, errorCode string, status int) qiniuErrorKind 
 	return qiniuErrorUnknown
 }
 
+// qiniuNumericErrorCode reports whether the code is the numeric form Qiniu
+// actually returns and converts it for classification.
+func qiniuNumericErrorCode(code string) (int, bool) {
+	n, err := strconv.Atoi(strings.TrimSpace(code))
+	if err != nil {
+		return 0, false
+	}
+	return n, true
+}
+
 // qiniuSafeErrorCode keeps an error code only when it has a short,
-// identifier-safe shape, because the code is included in user messages.
+// identifier-safe shape, because the code is included in user messages. A dot
+// is rejected so a remote hostname-shaped value can never survive as a code.
 func qiniuSafeErrorCode(value string) string {
 	value = strings.TrimSpace(value)
 	if value == "" || len(value) > 64 {
@@ -507,7 +552,7 @@ func qiniuSafeErrorCode(value string) string {
 	for i := 0; i < len(value); i++ {
 		c := value[i]
 		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
-			(c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-' {
+			(c >= '0' && c <= '9') || c == '_' || c == '-' {
 			continue
 		}
 		return ""

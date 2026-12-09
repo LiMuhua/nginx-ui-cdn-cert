@@ -26,7 +26,7 @@ const (
 	baiduAuthVersion   = "bce-auth-v1"
 	baiduAuthExpiry    = "1800"
 	baiduContentType   = "application/json"
-	baiduSignedHeaders = "host;x-bce-date;content-type"
+	baiduSignedHeaders = "content-type;host;x-bce-date"
 
 	fieldBaiduSecretAccessKey = "secret_access_key"
 )
@@ -222,19 +222,27 @@ func baiduCertificatesPath(domain string) string {
 func (c *baiduClient) listCertificates(ctx context.Context, domain string) (*baiduCertificateList, error) {
 	raw, requestID, err := c.call(ctx, http.MethodGet, baiduCertificatesPath(domain), nil)
 	if err != nil {
+		// A fresh CDN domain has no certificate yet and Baidu reports that as
+		// a certificate-not-found 404. That is a successful dry run, not a
+		// domain failure; a domain-coded 404 still fails below.
+		var apiErr *baiduAPIError
+		if errors.As(err, &apiErr) && baiduCertificateNotFound(apiErr) {
+			return &baiduCertificateList{requestID: apiErr.RequestID}, nil
+		}
 		return nil, err
 	}
 
 	var body struct {
-		Certificates []json.RawMessage `json:"certificates"`
-		Certificate  json.RawMessage   `json:"certificate"`
+		CertID   string `json:"certId"`
+		CertName string `json:"certName"`
+		Status   string `json:"status"`
 	}
 	if err := json.Unmarshal(raw, &body); err != nil {
 		return nil, errProviderUnreadable
 	}
-	count := len(body.Certificates)
-	if trimmed := bytes.TrimSpace(body.Certificate); len(trimmed) > 0 && string(trimmed) != "null" {
-		count++
+	count := 0
+	if body.CertID != "" || body.CertName != "" || body.Status != "" {
+		count = 1
 	}
 	return &baiduCertificateList{requestID: requestID, certificates: count}, nil
 }
@@ -352,10 +360,29 @@ func (c *baiduClient) call(ctx context.Context, method, path string, payload any
 	return raw, requestID, nil
 }
 
+// baiduEncode is BCE's UriEncode(value, true): every byte outside the RFC3986
+// unreserved set A-Za-z0-9-_.~ is percent-encoded, including "/" and ":".
+func baiduEncode(value string) string {
+	var b strings.Builder
+	b.Grow(len(value))
+	for i := 0; i < len(value); i++ {
+		c := value[i]
+		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+			(c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.' || c == '~' {
+			b.WriteByte(c)
+			continue
+		}
+		b.WriteByte('%')
+		b.WriteByte("0123456789ABCDEF"[c>>4])
+		b.WriteByte("0123456789ABCDEF"[c&0x0f])
+	}
+	return b.String()
+}
+
 func baiduCanonicalHeaders(timestamp string) string {
-	return "content-type:" + baiduContentType + "\n" +
-		"host:" + baiduEndpointHost + "\n" +
-		"x-bce-date:" + timestamp + "\n"
+	return baiduEncode("content-type") + ":" + baiduEncode(baiduContentType) + "\n" +
+		baiduEncode("host") + ":" + baiduEncode(baiduEndpointHost) + "\n" +
+		baiduEncode("x-bce-date") + ":" + baiduEncode(timestamp) + "\n"
 }
 
 func baiduCanonicalRequest(method, path, timestamp string) string {
@@ -375,6 +402,20 @@ func baiduAuthorization(accessKeyID, secretAccessKey, timestamp, method, path st
 // from the leaf so a retry replaces the same certificate entry.
 func baiduCertName(leaf string) string {
 	return "nginx-ui-" + hexSHA256([]byte(leaf))[:24]
+}
+
+// baiduCertificateNotFound reports whether a 404 means the domain simply has
+// no certificate yet. Any other 404 (including a domain-coded one) is not a
+// normal first deploy.
+func baiduCertificateNotFound(err *baiduAPIError) bool {
+	if err == nil || err.HTTPStatus != http.StatusNotFound {
+		return false
+	}
+	code := strings.ToLower(safeCode(err.Code))
+	if !strings.Contains(code, "cert") {
+		return false
+	}
+	return containsAny(code, "notfound", "notexist", "not exist", "nosuch", "no such", "missing")
 }
 
 type baiduErrorInfo struct {
@@ -420,9 +461,6 @@ func baiduFailure(err error, accessKeyID string) (error, bool) {
 		return sdk.InvalidParams(baiduConfigurationMessage(info.code)), false
 	}
 
-	if info.statusCode == 404 {
-		return sdk.InvalidConfig(fieldCDNDomain, baiduDomainMessage(info.code)), true
-	}
 	if info.statusCode == 401 || info.statusCode == 403 {
 		return sdk.InvalidConfig(fieldAccessKeyID,
 			baiduCredentialMessage(fieldAccessKeyID, info.code)), false

@@ -31,18 +31,17 @@ func baiduValues() map[string]string {
 	}
 }
 
+// baiduCertificateListResponse is the real GET /v2/{domain}/certificates
+// shape: one CertificateDetail object at the top level, not a "certificates"
+// array and not a "certificate" wrapper.
 func baiduCertificateListResponse(requestID string, count int) *http.Response {
-	certificates := []any{}
-	for i := 0; i < count; i++ {
-		certificates = append(certificates, map[string]any{
-			"certId":   "remote-cert-id",
-			"certName": "remote-cert-name",
-		})
+	body := map[string]any{"requestId": requestID}
+	if count > 0 {
+		body["certId"] = "remote-cert-id"
+		body["certName"] = "remote-cert-name"
+		body["status"] = "online"
 	}
-	return jsonResponse(http.StatusOK, map[string]any{
-		"requestId":    requestID,
-		"certificates": certificates,
-	})
+	return jsonResponse(http.StatusOK, body)
 }
 
 func baiduErrorResponse(status int, code, requestID string) *http.Response {
@@ -62,16 +61,16 @@ func TestBaiduBCESignatureMatchesFixedVector(t *testing.T) {
 	const path = "/v2/cdn.example.com/certificates"
 
 	wantCanonical := "PUT\n/v2/cdn.example.com/certificates\n\n" +
-		"content-type:application/json\n" +
+		"content-type:application%2Fjson\n" +
 		"host:cdn.baidubce.com\n" +
-		"x-bce-date:2026-01-02T03:04:05Z\n"
+		"x-bce-date:2026-01-02T03%3A04%3A05Z\n"
 	if got := baiduCanonicalRequest(http.MethodPut, path, timestamp); got != wantCanonical {
 		t.Fatalf("canonical request mismatch\n got: %q\nwant: %q", got, wantCanonical)
 	}
 
-	const wantSignature = "80a43b198f8e3b649f8a8aa9a13c1a4af3896662810dda71063e21a3611978a2"
+	const wantSignature = "6f93189c033c91cd9204a7a2697ce105d6aaeeba226211938dcc453b411c7547"
 	want := "bce-auth-v1/" + baiduTestAccessKeyID + "/" + timestamp + "/1800/" +
-		"host;x-bce-date;content-type/" + wantSignature
+		"content-type;host;x-bce-date/" + wantSignature
 	if got := baiduAuthorization(baiduTestAccessKeyID, baiduTestSecretAccessKey, timestamp, http.MethodPut, path); got != want {
 		t.Fatalf("authorization mismatch\n got: %s\nwant: %s", got, want)
 	}
@@ -124,6 +123,38 @@ func TestBaiduDryRunListsCertificates(t *testing.T) {
 	}
 	if strings.Contains(message, values[fieldCDNDomain]) {
 		t.Fatalf("dry run message contains the configured CDN domain")
+	}
+	assertNoSecrets(t, message,
+		baiduTestAccessKeyID, baiduTestSecretAccessKey, values[fieldCDNDomain],
+		"cdn.example.com", cert.keyPEM, cert.certPEM, cert.chainPEM,
+	)
+}
+
+// TestBaiduDryRunNoCertificate404IsSuccess covers the first deploy on a fresh
+// domain: Baidu returns 404 with a certificate-not-found code, which must not
+// be mistaken for a missing CDN domain.
+func TestBaiduDryRunNoCertificate404IsSuccess(t *testing.T) {
+	cert := makeTestCertificate(t, []string{"cdn.example.com"})
+	values := baiduValues()
+	fake := &fakeJSONCDN{responses: []*http.Response{
+		baiduErrorResponse(http.StatusNotFound, "NoSuchCertificate", "req-nocert"),
+	}}
+	handler := handlerForProvider(&baiduProvider{newDoer: func() httpDoer { return fake }})
+
+	message, err := handler.Push(context.Background(), deployRequestForKind(baiduTargetKind, values, cert, true))
+	if err != nil {
+		t.Fatalf("Push returned %v", err)
+	}
+	if len(fake.calls) != 1 {
+		t.Fatalf("API calls = %d, want 1", len(fake.calls))
+	}
+	for _, want := range []string{"Dry run", "no certificate", "req-nocert", "No changes were made"} {
+		if !strings.Contains(message, want) {
+			t.Fatalf("dry run message does not contain the required token")
+		}
+	}
+	if strings.Contains(message, "remote-marker") || strings.Contains(message, values[fieldCDNDomain]) {
+		t.Fatalf("dry run message leaked remote text or the configured domain")
 	}
 	assertNoSecrets(t, message,
 		baiduTestAccessKeyID, baiduTestSecretAccessKey, values[fieldCDNDomain],
@@ -261,6 +292,8 @@ func TestBaiduMapsErrors(t *testing.T) {
 		{name: "no such domain", status: 404, code: "NoSuchDomain", wantCode: protocol.CodeInvalidConfig, wantField: fieldCDNDomain, annotated: true},
 		{name: "invalid certificate", status: 400, code: "InvalidCertificate", wantCode: protocol.CodeInvalidParams},
 		{name: "unauthorized without code", status: 401, wantCode: protocol.CodeInvalidConfig, wantField: fieldAccessKeyID},
+		{name: "unknown 404 code", status: 404, code: "SomethingElse", wantCode: protocol.CodeInternalError},
+		{name: "no-code 404", status: 404, wantCode: protocol.CodeInternalError},
 		{name: "server error", status: 500, code: "InternalError", wantCode: protocol.CodeInternalError},
 		{name: "unknown client", status: 422, code: "SomethingElse", wantCode: protocol.CodeInternalError},
 	}
