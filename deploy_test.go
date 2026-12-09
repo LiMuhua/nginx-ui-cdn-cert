@@ -1118,6 +1118,7 @@ func TestDefaultRegistryContainsExpectedProviders(t *testing.T) {
 		huaweiTargetKind:     huaweiProviderLabel,
 		cloudflareTargetKind: cloudflareProviderLabel,
 		baiduTargetKind:      baiduProviderLabel,
+		volcengineTargetKind: volcengineProviderLabel,
 	}
 	if len(registry) != len(want) {
 		t.Fatalf("registry has %d providers, want %d", len(registry), len(want))
