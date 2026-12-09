@@ -58,7 +58,7 @@ nginx-ui plugin key certify \
 KEY_DIR=/path/outside/repo SIGNER_DIR=/path/outside/repo bash scripts/sign.sh
 ```
 
-`KEY_DIR` 必须在仓库外（脚本会解析 symlink 后比较，仓库内路径直接拒绝）。输出为 `release/signed/io.github.limuhua.cdn-cert-<version>.tar.gz` 和同名 `.sha256`，basename 与 manifest 一致。签名包共 16 个条目，会包含 `plugin.signer`、`plugin.signer.minisig`、`plugin.sums`、`plugin.sums.minisig`。签名包 `plugin lint` 只有 1 个社区签名 warning（尚未进入官方 catalog），0 error；不会再有 package-file-name warning。
+`KEY_DIR` 必须在仓库外（脚本会解析 symlink 后比较，仓库内路径直接拒绝）。输出为 `release/signed/io.github.limuhua.cdn-cert-<version>.tar.gz` 和同名 `.sha256`，basename 与 manifest 一致。签名包共 17 个条目，会包含 `plugin.signer`、`plugin.signer.minisig`、`plugin.sums`、`plugin.sums.minisig`。签名包 `plugin lint` 只有 1 个社区签名 warning（尚未进入官方 catalog），0 error；不会再有 package-file-name warning。
 
 ## 安全要求
 

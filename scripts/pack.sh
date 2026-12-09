@@ -5,7 +5,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
 cd "$ROOT"
 
 manifest="plugin.json"
-for file in "$manifest" README.md LICENSE; do
+for file in "$manifest" README.md README.zh-CN.md LICENSE; do
 	if [ ! -f "$file" ]; then
 		echo "missing required file: $file" >&2
 		exit 1
@@ -32,7 +32,7 @@ done < <(grep -o 'dist/[^"]*' "$manifest" || true)
 
 rm -rf package
 mkdir -p package release
-cp "$manifest" README.md LICENSE package/
+cp "$manifest" README.md README.zh-CN.md LICENSE package/
 cp -R dist package/dist
 chmod +x package/dist/*/aliyun-cdn-cert package/dist/windows-amd64/aliyun-cdn-cert.exe 2>/dev/null || true
 
@@ -55,14 +55,14 @@ if [ "${#tar_flags[@]}" -gt 0 ] && tar --help 2>/dev/null | grep -q -- '--mode='
 	# stream without the original file name or timestamp.
 	tmp_tar="$(mktemp)"
 	tar ${tar_flags[@]+"${tar_flags[@]}"} -cf "$tmp_tar" \
-		-C package plugin.json README.md LICENSE
+		-C package plugin.json README.md README.zh-CN.md LICENSE
 	tar ${tar_flags[@]+"${tar_flags[@]}"} --mode='u+rwx,go+rx' -rf "$tmp_tar" \
 		-C package dist
 	gzip -n -9 -c "$tmp_tar" >"$out"
 	rm -f "$tmp_tar"
 else
 	tar ${tar_flags[@]+"${tar_flags[@]}"} -czf "$out" \
-		-C package plugin.json README.md LICENSE dist
+		-C package plugin.json README.md README.zh-CN.md LICENSE dist
 fi
 
 listing="$(tar -tzf "$out")"
@@ -78,7 +78,7 @@ if tar -tvzf "$out" | grep -Eq '^[lh]'; then
 	echo "archive contains a symlink or hardlink" >&2
 	exit 1
 fi
-for file in plugin.json README.md LICENSE; do
+for file in plugin.json README.md README.zh-CN.md LICENSE; do
 	if ! printf '%s\n' "$listing" | grep -qx "$file"; then
 		echo "archive root is missing $file" >&2
 		exit 1
