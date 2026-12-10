@@ -20,9 +20,11 @@ func requireCDNDomains(domains []string) error {
 }
 
 // withDomainEntry annotates an InvalidConfig error for the cdn_domain field
-// with the one-based entry index and total count. It never includes the
-// domain value. Other errors pass through unchanged.
-func withDomainEntry(err error, entry, total int) error {
+// with the one-based entry index and total count. When expanded, the index is
+// into the expanded list, so the suffix says "expanded entry N of M" to keep
+// it distinct from the source "config entry" or "wildcard entry" annotations.
+// It never includes the domain value. Other errors pass through unchanged.
+func withDomainEntry(err error, entry, total int, expanded bool) error {
 	var rpcErr *protocol.Error
 	if !errors.As(err, &rpcErr) || rpcErr.Code != protocol.CodeInvalidConfig {
 		return err
@@ -31,9 +33,13 @@ func withDomainEntry(err error, entry, total int) error {
 	if !ok || data.Field != target.FieldCDNDomain {
 		return err
 	}
+	position := fmt.Sprintf("entry %d of %d", entry, total)
+	if expanded {
+		position = fmt.Sprintf("expanded entry %d of %d", entry, total)
+	}
 	return &protocol.Error{
 		Code:    rpcErr.Code,
-		Message: fmt.Sprintf("%s (entry %d of %d)", rpcErr.Message, entry, total),
+		Message: fmt.Sprintf("%s (%s)", rpcErr.Message, position),
 		Data:    rpcErr.Data,
 	}
 }

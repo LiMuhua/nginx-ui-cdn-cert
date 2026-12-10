@@ -1,6 +1,7 @@
 package deploy
 
 import (
+	"bytes"
 	"context"
 	"strings"
 	"testing"
@@ -81,6 +82,246 @@ func (f *fakeProvider) Push(ctx context.Context, cfg provider.Config, cert sdk.D
 
 func handlerWith(p provider.Provider) *Handler {
 	return &Handler{providers: map[string]provider.Provider{p.Kind(): p}}
+}
+
+// fakeExpander is a fakeProvider that also implements provider.ConfigExpander.
+type fakeExpander struct {
+	*fakeProvider
+	expand  func(context.Context, provider.Config) (provider.Config, error)
+	expands int
+}
+
+func (f *fakeExpander) ExpandConfig(ctx context.Context, cfg provider.Config) (provider.Config, error) {
+	f.expands++
+	if f.expand != nil {
+		return f.expand(ctx, cfg)
+	}
+	return cfg, nil
+}
+
+func TestValidateAliyunAcceptsWildcardSyntaxWithoutNetwork(t *testing.T) {
+	handler := handlerWith(aliyun.New())
+
+	err := handler.Validate(context.Background(), aliyun.Kind, map[string]string{
+		target.FieldAccessKeyID:     "test-id",
+		target.FieldAccessKeySecret: "test-secret",
+		target.FieldCDNDomain:       "*.example.com",
+	})
+	if err != nil {
+		t.Fatalf("Validate rejected wildcard syntax without contacting the provider: %v", err)
+	}
+}
+
+func TestPushExpandsBeforeCertificateValidation(t *testing.T) {
+	cert := providertest.MakeCertificate(t, []string{"a.example.com", "b.example.com"})
+	base := &fakeProvider{
+		kind:    "expanded-kind",
+		label:   "Fake CDN",
+		domains: []string{"*.example.com"},
+		result:  provider.Result{RequestID: "request-expanded"},
+	}
+	expander := &fakeExpander{
+		fakeProvider: base,
+		expand: func(context.Context, provider.Config) (provider.Config, error) {
+			return fakeConfig{domains: []string{"a.example.com", "b.example.com"}}, nil
+		},
+	}
+	handler := handlerWith(expander)
+
+	message, err := handler.Push(context.Background(), providertest.DeployRequest("expanded-kind", map[string]string{}, cert, false))
+	if err != nil {
+		t.Fatalf("Push returned %v; certificate validation ran before wildcard expansion", err)
+	}
+	if expander.expands != 1 || base.pushes != 1 {
+		t.Fatalf("expands = %d, pushes = %d", expander.expands, base.pushes)
+	}
+	for _, want := range []string{"2 CDN domains", "Fake CDN target", "request-expanded"} {
+		if !strings.Contains(message, want) {
+			t.Fatalf("success message does not contain %q", want)
+		}
+	}
+	providertest.AssertNoSecrets(t, message, "*.example.com", "a.example.com", "b.example.com",
+		cert.KeyPEM, cert.CertPEM, cert.ChainPEM)
+}
+
+func TestPushRejectsUncoveredExpandedDomain(t *testing.T) {
+	cert := providertest.MakeCertificate(t, []string{"a.example.com", "b.example.com"})
+	base := &fakeProvider{kind: "expanded-kind", label: "Fake CDN", domains: []string{"*.example.com"}}
+	expander := &fakeExpander{
+		fakeProvider: base,
+		expand: func(context.Context, provider.Config) (provider.Config, error) {
+			return fakeConfig{domains: []string{"a.example.com", "b.example.com", "c.example.com"}}, nil
+		},
+	}
+	handler := handlerWith(expander)
+
+	_, err := handler.Push(context.Background(), providertest.DeployRequest("expanded-kind", map[string]string{}, cert, false))
+	providertest.AssertInvalidConfigError(t, err, target.FieldCDNDomain)
+	if !strings.Contains(err.Error(), "entry 3 of 3") {
+		t.Fatalf("error does not identify the uncovered expanded entry: %v", err)
+	}
+	if strings.Contains(err.Error(), "a.example.com") || strings.Contains(err.Error(), "b.example.com") || strings.Contains(err.Error(), "c.example.com") {
+		t.Fatalf("error leaked an expanded domain")
+	}
+	if base.pushes != 0 {
+		t.Fatalf("provider was pushed although the certificate does not cover the expanded list")
+	}
+}
+
+func TestPushMessagesAndLogUseExpandedDomainCount(t *testing.T) {
+	var logs bytes.Buffer
+	previous := sdk.Logger
+	sdk.Logger = sdk.NewLogger(&logs)
+	defer func() {
+		sdk.Logger = previous
+	}()
+
+	cert := providertest.MakeCertificate(t, []string{"a.example.com", "b.example.com", "c.example.com"})
+	for _, dryRun := range []bool{true, false} {
+		name := "real push"
+		if dryRun {
+			name = "dry run"
+		}
+		t.Run(name, func(t *testing.T) {
+			fake := &fakeProvider{
+				kind:    "expanded-kind",
+				label:   "Fake CDN",
+				domains: []string{"*.example.com"},
+				result:  provider.Result{RequestID: "request-expanded", SSLStatus: "on", DomainStatus: "online"},
+			}
+			expander := &fakeExpander{
+				fakeProvider: fake,
+				expand: func(context.Context, provider.Config) (provider.Config, error) {
+					return fakeConfig{domains: []string{"a.example.com", "b.example.com", "c.example.com"}}, nil
+				},
+			}
+			handler := handlerWith(expander)
+
+			message, err := handler.Push(context.Background(), providertest.DeployRequest("expanded-kind", map[string]string{}, cert, dryRun))
+			if err != nil {
+				t.Fatalf("Push returned %v", err)
+			}
+			if !strings.Contains(message, "3 CDN domains") {
+				t.Fatalf("message does not use the expanded domain count: %s", message)
+			}
+			providertest.AssertNoSecrets(t, message, "*.example.com", "a.example.com", "b.example.com", "c.example.com")
+		})
+	}
+
+	if !strings.Contains(logs.String(), "domains=3") {
+		t.Fatalf("log does not use the expanded domain count")
+	}
+	if strings.Contains(logs.String(), "*.example.com") {
+		t.Fatalf("log contains the wildcard entry")
+	}
+}
+
+func TestPushMapsExpansionErrors(t *testing.T) {
+	cert := providertest.MakeCertificate(t, []string{"a.example.com", "b.example.com", "c.example.com"})
+
+	t.Run("canceled", func(t *testing.T) {
+		base := &fakeProvider{kind: "expanded-kind", label: "Fake CDN", domains: []string{"*.example.com"}}
+		expander := &fakeExpander{
+			fakeProvider: base,
+			expand: func(context.Context, provider.Config) (provider.Config, error) {
+				return nil, provider.ErrDeployCanceled
+			},
+		}
+		handler := handlerWith(expander)
+
+		_, err := handler.Push(context.Background(), providertest.DeployRequest("expanded-kind", map[string]string{}, cert, false))
+		rpcErr := providertest.AssertRPCErrorCode(t, err, protocol.CodeInternalError)
+		if !strings.Contains(rpcErr.Message, "canceled or timed out while contacting Fake CDN") {
+			t.Fatalf("unexpected expansion cancellation message")
+		}
+		if base.pushes != 0 {
+			t.Fatalf("provider was pushed after expansion was canceled")
+		}
+	})
+
+	t.Run("invalid config", func(t *testing.T) {
+		base := &fakeProvider{kind: "expanded-kind", label: "Fake CDN", domains: []string{"*.example.com", "exact.example.com"}}
+		expander := &fakeExpander{
+			fakeProvider: base,
+			expand: func(context.Context, provider.Config) (provider.Config, error) {
+				return nil, sdk.InvalidConfig(target.FieldCDNDomain, "wildcard entry 1 of 2 matched no CDN domains in this account")
+			},
+		}
+		handler := handlerWith(expander)
+
+		_, err := handler.Push(context.Background(), providertest.DeployRequest("expanded-kind", map[string]string{}, cert, false))
+		providertest.AssertInvalidConfigError(t, err, target.FieldCDNDomain)
+		if !strings.Contains(err.Error(), "wildcard entry 1 of 2") {
+			t.Fatalf("expansion error was not passed through")
+		}
+		if strings.Contains(err.Error(), "*.example.com") || strings.Contains(err.Error(), "exact.example.com") {
+			t.Fatalf("expansion error leaked a configured domain")
+		}
+		if base.pushes != 0 {
+			t.Fatalf("provider was pushed after expansion failed")
+		}
+	})
+
+	t.Run("domain failure uses expanded total", func(t *testing.T) {
+		base := &fakeProvider{
+			kind:    "expanded-kind",
+			label:   "Fake CDN",
+			domains: []string{"*.example.com"},
+			pushErr: &provider.DomainFailure{
+				Entry:    2,
+				Expanded: true,
+				Err:      sdk.InvalidConfig(target.FieldCDNDomain, "domain rejected"),
+			},
+		}
+		expander := &fakeExpander{
+			fakeProvider: base,
+			expand: func(context.Context, provider.Config) (provider.Config, error) {
+				return fakeConfig{domains: []string{"a.example.com", "b.example.com", "c.example.com"}}, nil
+			},
+		}
+		handler := handlerWith(expander)
+
+		_, err := handler.Push(context.Background(), providertest.DeployRequest("expanded-kind", map[string]string{}, cert, false))
+		providertest.AssertInvalidConfigError(t, err, target.FieldCDNDomain)
+		if !strings.Contains(err.Error(), "expanded entry 2 of 3") {
+			t.Fatalf("domain failure was not annotated with the expanded total: %v", err)
+		}
+	})
+
+	t.Run("wildcard source and expanded entry", func(t *testing.T) {
+		base := &fakeProvider{
+			kind:    "expanded-kind",
+			label:   "Fake CDN",
+			domains: []string{"*.example.com", "exact.example.com"},
+			pushErr: &provider.DomainFailure{
+				Entry:    3,
+				Expanded: true,
+				Err: sdk.InvalidConfig(target.FieldCDNDomain,
+					"domain rejected (expanded from wildcard entry 2 of 2)"),
+			},
+		}
+		expander := &fakeExpander{
+			fakeProvider: base,
+			expand: func(context.Context, provider.Config) (provider.Config, error) {
+				return fakeConfig{domains: []string{"a.example.com", "b.example.com", "c.example.com"}}, nil
+			},
+		}
+		handler := handlerWith(expander)
+
+		_, err := handler.Push(context.Background(), providertest.DeployRequest("expanded-kind", map[string]string{}, cert, false))
+		providertest.AssertInvalidConfigError(t, err, target.FieldCDNDomain)
+		message := err.Error()
+		for _, want := range []string{"expanded from wildcard entry 2 of 2", "expanded entry 3 of 3"} {
+			if !strings.Contains(message, want) {
+				t.Fatalf("error message does not contain %q: %s", want, message)
+			}
+		}
+		for _, domain := range []string{"a.example.com", "b.example.com", "c.example.com", "*.example.com"} {
+			if strings.Contains(message, domain) {
+				t.Fatalf("error message leaked the domain %q", domain)
+			}
+		}
+	})
 }
 
 func TestValidateChecksConfigWithoutNetwork(t *testing.T) {
@@ -290,7 +531,10 @@ func TestPushWithCanceledContextDoesNotCallProvider(t *testing.T) {
 
 func TestPushStopsAfterOverallTimeout(t *testing.T) {
 	previous := deployTotalTimeout
-	deployTotalTimeout = 10 * time.Millisecond
+	// The fake provider sleeps twice as long as the timeout. The wide gap
+	// keeps the test reliable on a loaded machine without changing its intent:
+	// the overall deadline must stop the deploy.
+	deployTotalTimeout = 200 * time.Millisecond
 	defer func() {
 		deployTotalTimeout = previous
 	}()
@@ -301,7 +545,7 @@ func TestPushStopsAfterOverallTimeout(t *testing.T) {
 		label:   "Fake CDN",
 		domains: []string{"a.example.com", "b.example.com", "c.example.com"},
 		push: func(context.Context) {
-			time.Sleep(50 * time.Millisecond)
+			time.Sleep(400 * time.Millisecond)
 		},
 		result: provider.Result{RequestID: "request-first"},
 	}
