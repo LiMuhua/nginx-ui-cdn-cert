@@ -1,66 +1,66 @@
-# CDN Certificate Deploy
+# CDN 证书部署
 
-[中文](README.zh-CN.md)
+[English](README.en.md)
 
-CDN certificate deployment plugin for Nginx UI. Through the `cert.deploy` capability, Nginx UI hands the certificate, private key, and certificate chain to the plugin, which pushes them to the accelerated domains of the selected CDN provider.
+Nginx UI 的 CDN 证书部署插件。Nginx UI 通过 `cert.deploy` 能力把证书、私钥和证书链交给插件，插件再把它们推送到所选 CDN 厂商的加速域名。
 
-## Features
+## 功能
 
-- `cert.deploy` integration: Nginx UI starts the plugin process and calls `deploy.push` when a bound certificate is issued, renewed, or deployed manually.
-- 10 deployment targets: Aliyun, Tencent Cloud, Huawei Cloud, Baidu AI Cloud, Volcengine, Qiniu, UCloud, Cloudflare, Bunny, and Fastly CDN.
-- 1–100 domain entries per target, separated by newlines, commas, semicolons, ideographic commas, spaces, or tabs; entries are lowercased and deduplicated.
-- Aliyun CDN wildcard entries: an entry may use one leading `*.` label. Before deployment the plugin lists the account's CDN domains with `DescribeUserDomains`, expands the entry to the matching normal-status domains, and updates each domain. Success messages and logs report the actual expanded count N.
-- Pre-push validation that the certificate and private key match and that the leaf certificate DNS SAN covers every expanded domain.
-- Dry run: calls read-only APIs to verify credentials and domains without writing any CDN configuration.
-- Idempotent retry: a retry pushes the whole domain list again; domains already using the same certificate still return success.
-- Certificate, private key, and credentials are handled only in the deployment process memory; they are never written to disk or plugin KV storage.
+- `cert.deploy` 集成：证书签发、续期或手动部署时，Nginx UI 按绑定关系启动插件进程并调用 `deploy.push`。
+- 支持 10 种部署目标：阿里云、腾讯云、华为云、百度智能云、火山引擎、七牛云、UCloud、Cloudflare、Bunny、Fastly CDN。
+- 一个目标可填写 1–100 个域名条目，按换行、英文逗号、分号、顿号、空格或制表符分隔，自动小写化并去重。
+- 阿里云 CDN 支持 `*.example.com` 形式的通配符条目：部署前用 `DescribeUserDomains` 拉取账号下的 CDN 域名，展开为匹配的正常状态域名后逐域更新；成功消息和日志中的计数为实际展开的 N。
+- 推送前校验证书与私钥配对，并要求叶证书的 DNS SAN 覆盖每一个展开后的域名。
+- 支持试运行：只调用只读接口检查凭据和域名，不写入任何 CDN 配置。
+- 幂等重试：重试会重新推送整个域名列表，已使用同一证书的域名仍返回成功。
+- 证书、私钥和凭据只在部署进程内存中处理，不写入磁盘或插件 KV 存储。
 
-## Supported providers
+## 支持厂商
 
-| Target code | Provider | Required fields | Optional fields | Notes |
+| 目标类型 | 厂商 | 必填字段 | 可选字段 | 说明 |
 | --- | --- | --- | --- | --- |
-| `aliyun-cdn` | Aliyun CDN | `access_key_id`, `access_key_secret` | `cert_region` | Domestic sites default to `cn-hangzhou`; international sites use `ap-southeast-1`. Supports one leading `*.` wildcard per entry, expanded via `DescribeUserDomains` before deployment; exact-only lists do not call that API. |
-| `tencent-cdn` | Tencent Cloud CDN | `secret_id`, `secret_key` | — | Uses the Tencent Cloud CDN certificate API. |
-| `huawei-cdn` | Huawei Cloud CDN | `access_key_id`, `access_key_secret` | `enterprise_project_id` | `CDN.0414` means the private key format is not RSA; Huawei Cloud supports only RSA private keys. Certificate-chain problems return other `CDN.04xx` codes; the plugin maps `CDN.0402`–`CDN.0414` uniformly to `-32602`. |
-| `baidu-cdn` | Baidu AI Cloud CDN | `access_key_id`, `secret_access_key` | — | Uses the Baidu AI Cloud CDN certificate API. |
-| `volcengine-cdn` | Volcengine CDN | `access_key_id`, `secret_access_key` | — | Uploads with `Source=cdn_cert_hosting`, then deploys the certificate by domain. CDN certificate hosting must first be enabled for the account through a support ticket; without it, a real push fails. |
-| `qiniu-cdn` | Qiniu CDN | `access_key`, `secret_key` | — | Certificate upload uses `fusion.qiniuapi.com`; domain binding uses `api.qiniu.com`. |
-| `ucloud-cdn` | UCloud CDN | `public_key`, `private_key` | `project_id` | Reads all domains through `GetUcdnDomainInfoList`, paging by `PageIndex` starting at 1. |
-| `cloudflare-cdn` | Cloudflare CDN | `api_token`, `zone_id` | — | Zone custom certificates require a Business or Enterprise plan. |
-| `bunny-cdn` | Bunny CDN | `api_key`, `pull_zone_id` | — | Each target specifies one numeric Pull Zone ID. |
-| `fastly-cdn` | Fastly CDN | `api_token` | `tls_configuration_id` | The token needs TLS management permission; when the TLS Configuration ID is empty, the default TLS configuration is used. |
+| `aliyun-cdn` | Aliyun CDN | `access_key_id`、`access_key_secret` | `cert_region` | 国内站默认 `cn-hangzhou`；国际站使用 `ap-southeast-1`。每个条目支持一个前导 `*.` 通配符，部署前通过 `DescribeUserDomains` 展开；仅精确域名列表不会调用该接口。 |
+| `tencent-cdn` | Tencent Cloud CDN | `secret_id`、`secret_key` | — | 使用腾讯云 CDN 证书接口。 |
+| `huawei-cdn` | Huawei Cloud CDN | `access_key_id`、`access_key_secret` | `enterprise_project_id` | `CDN.0414` 表示私钥格式不是 RSA；华为云官方仅支持 RSA 私钥。证书链问题会返回其他 `CDN.04xx` 码；插件对 `CDN.0402`–`CDN.0414` 统一映射为 `-32602`。 |
+| `baidu-cdn` | Baidu AI Cloud CDN | `access_key_id`、`secret_access_key` | — | 使用百度智能云 CDN 证书接口。 |
+| `volcengine-cdn` | Volcengine CDN | `access_key_id`、`secret_access_key` | — | 先以 `Source=cdn_cert_hosting` 上传到 CDN 证书托管，再按域名部署证书。账号需先提交工单开通 CDN 证书托管；未开通时真实推送会失败。 |
+| `qiniu-cdn` | Qiniu CDN | `access_key`、`secret_key` | — | 证书上传走 `fusion.qiniuapi.com`，域名绑定走 `api.qiniu.com`。 |
+| `ucloud-cdn` | UCloud CDN | `public_key`、`private_key` | `project_id` | 通过 `GetUcdnDomainInfoList` 按 `PageIndex`（从 1 开始）分页读取全部域名。 |
+| `cloudflare-cdn` | Cloudflare CDN | `api_token`、`zone_id` | — | 使用 Zone 自定义证书，Zone 需要 Business 或 Enterprise 套餐。 |
+| `bunny-cdn` | Bunny CDN | `api_key`、`pull_zone_id` | — | 每个目标填写一个数字 Pull Zone ID。 |
+| `fastly-cdn` | Fastly CDN | `api_token` | `tls_configuration_id` | Token 需要 TLS 管理权限；TLS Configuration ID 留空时使用默认 TLS 配置。 |
 
-Run a dry run on a test domain before a real push for every target, and verify the result in the provider console.
+所有目标都应在测试域名上先试运行、再真实推送，并核对厂商控制台结果。
 
-## How it works
+## 工作原理
 
-1. When Nginx UI issues, renews, or manually deploys a certificate, it starts the plugin process according to the target binding and calls `deploy.push`.
-2. The plugin parses the target configuration. If an Aliyun wildcard entry is present, it first lists the account's CDN domains with `DescribeUserDomains` and expands the entry; an exact-only configuration skips this network call. It then validates that the certificate and private key match and that the certificate covers every expanded domain; this validation does not use the network.
-3. The provider adapter signs requests with its own protocol, calls the CDN API to upload the certificate, queries domain status, and binds the HTTPS configuration. A dry run calls only read-only query APIs; a real push writes.
-4. Domains are processed serially in the configured order; the first failure stops the run and later domains are not processed. Configuration and CDN-domain failures return `-32003` (`InvalidConfig`); network and provider 5xx failures return `-32000` (`Internal`); invalid or mismatched certificate/private-key material, or an unknown target, returns `-32602` (`InvalidParams`). A `-32003` error on `cdn_domain` includes `entry N of M` when the failure concerns a specific entry; an expansion over 100 domains reports only the produced count and the 100-domain limit.
-5. Nginx UI retries a failed automatic deployment after 30 seconds, 2 minutes, and 10 minutes; a manual on-demand deployment runs only once. A single CDN API request times out after 30 seconds, and one `deploy.push` call times out after 4 minutes, below the 5-minute wait in Nginx UI.
-6. Success and dry-run messages contain only domain counts, expiry time, provider public status, and RequestId. Error messages may additionally contain the invalid field name, `entry N of M`, and the sanitized provider error code or HTTP status. Messages and logs never contain domains, credentials, private keys, or certificate contents; logs go to stderr.
+1. 证书在 Nginx UI 中签发、续期或手动推送时，Nginx UI 按绑定关系启动插件进程并调用 `deploy.push`。
+2. 插件解析目标配置。若存在阿里云通配符条目，先调用 `DescribeUserDomains` 拉取账号下的 CDN 域名并展开条目；仅精确域名配置会跳过这次联网。随后校验证书与私钥是否配对、证书是否覆盖所有展开后的域名；这项校验不联网。
+3. 对应的 provider 适配器用自己的签名协议调用厂商 CDN API：上传证书、查询域名状态并绑定 HTTPS 配置。试运行只调用只读查询接口；真实推送才会写入。
+4. 域名按配置顺序串行处理；第一个失败即停止，不会继续处理后续域名。配置或 CDN 域名错误返回 `-32003`（`InvalidConfig`）；网络与厂商 5xx 错误返回 `-32000`（`Internal`）；证书/私钥无法解析或配对失败、以及未知目标，返回 `-32602`（`InvalidParams`）。失败针对具体条目时，字段为 `cdn_domain` 的 `-32003` 消息会标注 `entry N of M`；展开超过 100 个域名只报展开后的实际数量和 100 上限。
+5. Nginx UI 只在自动推送失败后按 30 秒、2 分钟、10 分钟重试；手动按需推送只尝试一次。单次 CDN API 请求超时 30 秒，单次 `deploy.push` 总超时 4 分钟，小于 Nginx UI 的 5 分钟等待。
+6. 成功和试运行消息只包含域名数量、到期时间、厂商公开状态与 RequestId。错误消息还可能包含出错字段名、`entry N of M`，以及清洗后的厂商错误码或 HTTP 状态码。消息和日志都不包含域名、凭据、私钥或证书内容；日志只写 stderr。
 
-## Installation
+## 安装
 
-### Unsigned package (DeveloperMode required)
+### 未签名包（需要 DeveloperMode）
 
-Nginx UI rejects unsigned packages by default, so install them only on test or controlled instances:
+未签名包会被 Nginx UI 默认拒绝，只能在测试或受控实例上安装：
 
-1. Open **Preferences > Plugins > Developer Mode**.
-2. Open **Plugins > Install plugin** and upload `io.github.limuhua.cdn-cert-2.1.1.tar.gz`.
-3. Review the permission list and approve `cert.deploy` and `network`.
-4. Enable the plugin after installation.
+1. 打开 **Preferences（偏好设置）> Plugins（插件）> Developer Mode（开发者模式）**。
+2. 打开 **Plugins > Install plugin**，上传 `io.github.limuhua.cdn-cert-2.1.1.tar.gz`。
+3. 审阅权限列表，批准 `cert.deploy` 和 `network`。
+4. 安装完成后启用插件。
 
-The command line is also supported:
+也可以使用命令行：
 
 ```bash
 nginx-ui plugin install ./release/io.github.limuhua.cdn-cert-2.1.1.tar.gz --enable --approve-permissions
 ```
 
-### Signed package (community trust)
+### 签名包（community 信任）
 
-To install a signed package, first add the line starting with `RW` from `keys/primary.pub` to **Preferences > Plugins > Trusted Publishers**, or configure the `[plugin]` section of `app.ini`:
+签名包需要先把 `keys/primary.pub` 中以 `RW` 开头的那一行加入 **Preferences > Plugins > Trusted Publishers**，或在 `app.ini` 的 `[plugin]` 段设置：
 
 ```ini
 [plugin]
@@ -68,48 +68,48 @@ TrustedPublicKeys = <RW...> LiMuhua
 AllowCommunityPlugins = true
 ```
 
-The signed package then installs as a trusted community publisher without DeveloperMode:
+配置完成后，签名包按受信任的社区发布者安装，不需要 DeveloperMode：
 
 ```bash
 nginx-ui plugin install ./release/signed/io.github.limuhua.cdn-cert-2.1.1.tar.gz --enable --approve-permissions
 ```
 
-An invalid signature, such as a modified package, is always rejected; DeveloperMode does not accept it either.
+无效签名（例如打包后被修改）始终会被拒绝，DeveloperMode 也不会接受。
 
-## Configuration
+## 配置
 
-### Common domain rules
+### 通用域名规则
 
-`cdn_domain` is the only multi-line field. The exact-entry rules are the same for all 10 targets; wildcard entries are accepted only by Aliyun CDN:
+`cdn_domain` 是唯一的多行字段。精确条目规则对所有 10 种目标一致；通配符条目仅阿里云 CDN 接受：
 
-- Entries are split on newlines, carriage returns, ASCII comma `,`, semicolon `;`, space, tab, full-width comma `，`, full-width semicolon `；`, and ideographic comma `、`.
-- Entries are lowercased; leading and trailing whitespace and a trailing dot are removed; duplicate entries keep only their first position.
-- 1–100 entries are required; only hostnames are accepted, not IP literals.
-- Exact entries must be bare hostnames such as `cdn.example.com`; no scheme, path, port, wildcard, or brackets.
-- Only `aliyun-cdn` accepts wildcards, and only as one leading `*.` label in an entry, such as `*.example.com`. The base must be a legal bare hostname with at least two labels. Bare `*`, multiple wildcards, a wildcard in any other label, and a one-label base such as `*.com` are rejected. The other nine targets reject wildcard entries.
-- The Aliyun wildcard is expanded before deployment: the plugin calls `DescribeUserDomains` to list the account's CDN domains and replaces the entry with the matching hostnames. Only normal-status domains are returned; domains under review, review failed, or configuration failed are skipped until they are fixed in the console. A wildcard that matches no domain returns `-32003` with field `cdn_domain`.
-- Expansion must produce at most 100 actual domains. A configuration without any wildcard never calls `DescribeUserDomains` and keeps the exact-entry behavior unchanged.
-- Before a push, the leaf certificate DNS SAN must exactly match each expanded domain or be covered by a single-level wildcard. `*.example.com` covers `cdn.example.com`, but not bare `example.com` or `a.b.example.com`.
-- When a per-domain push or dry-run call fails with a `cdn_domain` error, the plugin returns `-32003` and the message contains `entry N of M`; the domain value is not echoed. For an expanded wildcard, this per-domain failure counts entries in the expanded list (`expanded entry N of M`) and also names the original wildcard as `expanded from wildcard entry N of M`. A certificate SAN validation failure reports only `entry N of M` over the expanded list, and an expansion over 100 domains reports only the produced count and the 100-domain limit; neither names the original wildcard entry.
+- 按换行、回车、英文逗号 `,`、分号 `;`、空格、制表符，以及中文逗号 `，`、分号 `；`、顿号 `、` 分割。
+- 条目会小写化、去掉首尾空白和尾点；重复项只保留第一次出现的顺序。
+- 必须填写 1–100 个条目；本目标只接受主机名，不接受 IP 字面量。
+- 精确条目必须是裸主机名，例如 `cdn.example.com`；不能带协议、路径、端口、通配符或方括号。
+- 只有 `aliyun-cdn` 接受通配符，且只允许条目首 label 为单个 `*.`，例如 `*.example.com`。base 必须是合法裸主机名且至少 2 个 label。裸 `*`、多个通配符、非首 label 通配、单 label base（如 `*.com`）都会被拒绝。其余 9 家厂商明确拒绝通配符条目。
+- 阿里云通配符在部署前展开：插件调用 `DescribeUserDomains` 拉取账号下的 CDN 域名，替换为匹配的主机名。只返回正常状态域名；审核中、审核失败、配置失败的域名不会返回，需先在控制台修复。零匹配返回 `-32003`，字段为 `cdn_domain`。
+- 展开后最多 100 个实际域名。不含通配符的配置不会调用 `DescribeUserDomains`，精确条目行为不变。
+- 推送前要求叶证书的 DNS SAN 精确匹配每个展开后的域名，或由单层通配符覆盖。`*.example.com` 覆盖 `cdn.example.com`，不覆盖裸 `example.com`，也不覆盖 `a.b.example.com`。
+- 单个域名的推送或试运行检查失败且字段为 `cdn_domain` 时，返回 `-32003`，消息指出 `entry N of M`，不会回显域名值。展开后的通配符按展开后的域名列表计数（`expanded entry N of M`），这类逐域失败消息还会以 `expanded from wildcard entry N of M` 标明原始通配符条目。证书 SAN 校验失败只报展开后列表的 `entry N of M`，展开超过 100 个域名只报展开后的数量与 100 上限；两者都不标明原始通配符条目。
 
-The Nginx UI host renders a `textarea` with a fixed 4 rows, and the plugin manifest has no `rows` or dynamic list field type. This plugin therefore provides one multi-line text box and no per-row add/remove buttons. Enter the domains into that field using any of the separators above.
+Nginx UI 宿主把 `textarea` 固定渲染为 4 行，插件清单也没有 `rows` 或动态列表字段类型，因此本插件只提供一个多行文本框，不支持逐行添加/删除按钮。把域名用上面的任一分隔符写进同一个字段即可。
 
-### Target credentials
+### 目标凭据
 
-The provider table above lists the required and optional fields for every target. `secret: true` fields are encrypted and masked by Nginx UI; the plugin receives the decrypted strings.
+上方的厂商表列出了每个目标的必填字段和可选字段。`secret: true` 字段由 Nginx UI 加密存储并在界面遮罩；插件收到的是解密后的字符串。
 
-`cert_region` is used only by Aliyun CDN: empty or `cn-hangzhou` uses the domestic endpoint `cdn.aliyuncs.com`; `ap-southeast-1` uses the international endpoint `cdn.ap-southeast-1.aliyuncs.com`. Do not mix domestic and international endpoints.
+`cert_region` 仅阿里云使用：留空或 `cn-hangzhou` 使用国内站端点 `cdn.aliyuncs.com`；`ap-southeast-1` 使用国际站端点 `cdn.ap-southeast-1.aliyuncs.com`。国内站和国际站不要混用。
 
-## Permissions
+## 权限
 
-The plugin requests only the following two permissions. The reasons are also recorded in `permission_reasons` in `plugin.json` and displayed by Nginx UI during installation:
+插件只请求以下两项权限，原因同时写在 `plugin.json` 的 `permission_reasons` 中，并由 Nginx UI 在安装界面展示：
 
-| Permission | Purpose |
+| 权限 | 用途 |
 | --- | --- |
-| `cert.deploy` | Nginx UI passes the certificate, private key, and certificate chain to the plugin during deployment; the plugin cannot work without this permission. |
-| `network` | The plugin calls the API of the selected CDN provider to bind the certificate to the accelerated domains. |
+| `cert.deploy` | Nginx UI 在部署时把证书、私钥和证书链交给插件；没有该权限插件无法工作。 |
+| `network` | 插件需要调用所选 CDN 厂商的 API，把证书绑定到加速域名。 |
 
-`network_hosts` declares all 12 endpoints:
+`network_hosts` 声明了全部 12 个端点：
 
 ```text
 cdn.aliyuncs.com
@@ -126,84 +126,84 @@ api.ucloud.cn
 api.fastly.com
 ```
 
-Nginx UI does not enforce network restrictions on plugins; `network_hosts` only shows the hosts the plugin intends to reach. Installing a plugin is equivalent to trusting its publisher; evaluate it together with the security notes.
+Nginx UI 不强制限制插件的网络访问；`network_hosts` 只是向安装者展示插件打算访问的主机。安装插件等同于信任发布者，请结合安全说明评估。
 
-Wildcard expansion uses the existing Aliyun endpoints. The plugin requests no additional permission for it, and `network_hosts` remains the 12 endpoints above.
+通配符展开复用现有阿里云端点。插件没有为它新增权限，`network_hosts` 仍为上面的 12 个端点。
 
-## Supported platforms
+## 支持平台
 
-| Platform key | File | Notes |
+| 平台键 | 文件 | 说明 |
 | --- | --- | --- |
-| `linux-amd64` | `dist/linux-amd64/aliyun-cdn-cert` | Common x86_64 Linux servers. |
-| `linux-arm64` | `dist/linux-arm64/aliyun-cdn-cert` | ARM64 Linux servers and some container environments. |
-| `windows-amd64` | `dist/windows-amd64/aliyun-cdn-cert.exe` | Nginx UI on Windows x64. |
-| `darwin-arm64` | `dist/darwin-arm64/aliyun-cdn-cert` | Apple Silicon macOS. |
+| `linux-amd64` | `dist/linux-amd64/aliyun-cdn-cert` | 常见 x86_64 Linux 服务器。 |
+| `linux-arm64` | `dist/linux-arm64/aliyun-cdn-cert` | ARM64 Linux 服务器、部分容器环境。 |
+| `windows-amd64` | `dist/windows-amd64/aliyun-cdn-cert.exe` | Windows x64 上的 Nginx UI。 |
+| `darwin-arm64` | `dist/darwin-arm64/aliyun-cdn-cert` | Apple Silicon macOS。 |
 
-All four executables are static binaries built with `CGO_ENABLED=0`, and their paths match `server.executables` in `plugin.json`. Nginx UI sets the executable bits when it installs the plugin package.
+四个可执行文件都是 `CGO_ENABLED=0` 的静态二进制，路径与 `plugin.json` 的 `server.executables` 一一对应。Nginx UI 安装插件包时会按清单设置执行权限。
 
-## Quick start
+## 快速开始
 
-1. Select **Aliyun CDN** (the first entry in the default list) on the certificate deployment target page.
-2. Enter the Aliyun AccessKey ID, AccessKey Secret, and `cdn_domain`; for an international account, also set `cert_region=ap-southeast-1`.
-3. Save the target, then bind it to a certificate or to all certificates.
-4. Click **Dry run** first and confirm that the credentials work and that every domain is already added to Aliyun CDN.
-5. After the dry run passes, run a real push and confirm in the Aliyun CDN console that the HTTPS certificate has been updated.
+1. 在证书部署目标页面选择 **Aliyun CDN**（默认列表第一项）。
+2. 填写阿里云 AccessKey ID、AccessKey Secret 和 `cdn_domain`；国际站账号再填写 `cert_region=ap-southeast-1`。
+3. 保存目标，再把该目标绑定到某个证书或“全部证书”。
+4. 先点 **Dry run（试运行）**，确认凭据可用、每个域名都已加入阿里云 CDN。
+5. 试运行通过后再执行真实推送，然后在阿里云 CDN 控制台确认 HTTPS 证书已更新。
 
-The steps are the same for other targets; only the credential fields and target type differ. Always run a dry run and check the provider console first.
+其他目标的步骤相同，只是凭据字段和目标类型不同；务必先试运行并核对控制台。
 
-## Verification
+## 验证
 
-### Dry run
+### 试运行
 
-A dry run calls only read-only APIs. On success it returns a message such as:
+试运行只调用只读接口，成功后返回类似：
 
 ```text
 Dry run: Aliyun CDN credentials and 3 CDN domains verified; would upload the certificate (expires 2027-01-01T00:00:00Z) with SSL enabled; current SSL status is off; current domain status is online. No changes were made (RequestId: ...).
 ```
 
-### Real push
+### 真实推送
 
-A successful real push message contains only the domain count, expiry time, and RequestId, for example:
+真实推送成功的消息只包含域名数量、到期时间和 RequestId，例如：
 
 ```text
 Certificate deployed to 3 CDN domains on the Aliyun CDN target with SSL enabled; expires 2027-01-01T00:00:00Z; RequestId: ...
 ```
 
-Messages and logs never contain domains, certificate names, AccessKey values, private keys, or configuration values.
+消息和日志不会包含域名、证书名、AccessKey、私钥或 config 值。
 
-### Console and external checks
+### 控制台与外部检查
 
-1. In the provider CDN console, check that each domain has HTTPS enabled and serves the expected certificate.
-2. Verify any domain externally:
+1. 在厂商 CDN 控制台逐个检查域名已启用 HTTPS，且证书为预期证书。
+2. 从外部验证任一域名：
 
 ```bash
 openssl s_client -servername cdn.example.com -connect cdn.example.com:443 </dev/null \
   | openssl x509 -noout -subject -issuer -dates
 ```
 
-## Troubleshooting
+## 排错
 
-| Symptom / error | Cause and resolution |
+| 现象 / 错误 | 原因与处理 |
 | --- | --- |
-| `-32003` with a credential field such as `access_key_id`, `secret_id`, or `api_token` | The credential is empty, malformed, disabled, or the account lacks the required CDN permission. Check the key status and the least-privilege policy. |
-| `-32003` with a secret field such as `access_key_secret` | The secret is incorrect, or clock skew on the server breaks request signing. Verify the secret and keep the system time synchronized with NTP. |
-| `-32003` with field `cdn_domain` | The list is empty, longer than 100 entries, or an entry is invalid: an IP literal, scheme, path, wildcard on a target other than Aliyun, malformed Aliyun wildcard, or brackets. The domain may not be added to the CDN or may not have HTTPS enabled, or the leaf certificate SAN may not cover the entry. When the failure concerns a specific entry, the message includes `entry N of M` and does not echo the domain value. |
-| `-32003` with field `access_key_id` on an Aliyun wildcard target | The RAM policy lacks `cdn:DescribeUserDomains`, so wildcard expansion cannot list the account's domains. Add the action from Provider permissions. An exact-only domain list does not call this API and does not need the action. |
-| `-32003` with field `cdn_domain` on an Aliyun wildcard target | The wildcard matched no normal-status CDN domain, or expansion produced more than 100 actual domains. Check the base domain and account, reduce the wildcard scope, or wait until newly added domains reach normal status. A zero-match message names the wildcard entry and never echoes a domain; an over-limit message reports only the produced count and the 100-domain limit. |
-| An expected Aliyun domain is not covered by a wildcard | Domains under review, review failed, or configuration failed are not returned by `DescribeUserDomains`. Fix the domain status in the CDN console first, then run the deployment again. |
-| `-32003` with field `cert_region` | Aliyun CDN accepts only empty, `cn-hangzhou`, or `ap-southeast-1`; do not mix domestic and international endpoints. |
-| `-32000` | Network, proxy, rate limit, timeout, or provider internal error. The message may include the sanitized provider error code or HTTP status; timeout and cancellation messages carry no code or status. A single API request times out after 30 seconds, and one push times out after 4 minutes. Check outbound network access and proxy settings. |
-| `Invalid params` (`-32602`) | The certificate and private key do not match, the PEM is empty or unparsable, or the target type is not registered in the plugin. Reissue or reselect the certificate and retry. |
-| No CDN target appears in the UI | The plugin is not enabled, the `cert.deploy` permission is not approved, or the Nginx UI version is older than 3.0.0. |
-| Cloudflare custom certificate fails | The Zone plan is not Business or Enterprise; upgrade the plan or use another target. |
-| Huawei `CDN.0414` | Huawei Cloud requires an RSA private key, and `CDN.0414` means the private key format is not RSA. Convert the key to RSA PEM and retry. Certificate-chain problems return other `CDN.04xx` codes; the plugin maps `CDN.0402`–`CDN.0414` uniformly to `-32602` (`InvalidParams`), so inspect the provider code in the message. |
-| Volcengine real push fails during certificate upload | CDN certificate hosting (`cdn_cert_hosting`) is not enabled for the account. Submit a support ticket to enable it, then retry; a dry run can pass because it does not upload. |
-| Fastly returns `401` or `403` | The API token lacks TLS management permission; issue a token with TLS management access or use another target. |
-| Dry run succeeds but a real push fails | The dry run validates only credentials and domain existence. A real push also requires the provider to accept the certificate chain, private key, and certificate content. Serial processing stops at the first failing domain; inspect the returned provider error code. |
+| `-32003`，字段为凭据（如 `access_key_id`、`secret_id`、`api_token`） | 凭据为空、格式错误、已禁用，或账号没有对应 CDN 权限。检查密钥状态和最小权限策略。 |
+| `-32003`，字段 `access_key_secret` 等 Secret | Secret 不正确或服务器时钟偏差导致签名失败。核对 Secret，并确保系统时间与 NTP 同步。 |
+| `-32003`，字段 `cdn_domain` | 列表为空、超过 100 个、条目格式非法（含 IP、scheme、路径、其他厂商的通配符、格式错误的阿里云通配符、方括号）、域名未加入 CDN/未开启 HTTPS，或叶证书 SAN 不覆盖该条目。失败涉及具体条目时，消息会指出 `entry N of M`，不回显域名值。 |
+| `-32003`，阿里云通配符目标上字段为 `access_key_id` | RAM 策略缺少 `cdn:DescribeUserDomains`，通配符展开无法拉取账号域名。按“厂商权限”一节补上该动作。仅精确域名列表不会调用此接口，也不需要该动作。 |
+| `-32003`，阿里云通配符目标上字段为 `cdn_domain` | 通配符没有匹配到任何正常状态 CDN 域名，或展开后超过 100 个实际域名。检查 base 与账号、缩小通配范围，或等待新域名进入正常状态。零匹配消息会标明通配符条目，不回显域名；超限消息只报告展开后的实际数量和 100 上限。 |
+| 预期域名未被阿里云通配符覆盖 | 审核中、审核失败、配置失败的域名不会被 `DescribeUserDomains` 返回。先在 CDN 控制台修复域名状态，再重新部署。 |
+| `-32003`，字段 `cert_region` | 阿里云只允许留空、`cn-hangzhou`、`ap-southeast-1`；国内站和国际站不要混用。 |
+| `-32000` | 网络、代理、限流、超时或厂商内部错误。消息可能包含清洗后的厂商错误码或 HTTP 状态码；超时和取消消息不带错误码或状态码。单次 API 超时 30 秒，单次推送总超时 4 分钟。检查主机出网与代理设置。 |
+| `Invalid params`（`-32602`） | 证书与私钥不匹配、PEM 为空或无法解析，或目标类型不在插件注册表中。重新签发/重新选择证书后重试。 |
+| 界面看不到某个 CDN 目标 | 插件未启用、未批准 `cert.deploy` 权限，或 Nginx UI 版本低于 3.0.0。 |
+| Cloudflare 自定义证书失败 | Zone 套餐不是 Business 或 Enterprise；升级套餐或改用其他目标。 |
+| Huawei `CDN.0414` | 华为云要求 RSA 私钥，`CDN.0414` 表示私钥格式不是 RSA。请转换为 RSA PEM 后重试。证书链问题会返回其他 `CDN.04xx` 码；插件对 `CDN.0402`–`CDN.0414` 统一映射为 `-32602`（`InvalidParams`），请查看消息中的厂商错误码。 |
+| Volcengine 真实推送在上传证书阶段失败 | 账号未开通 CDN 证书托管（`cdn_cert_hosting`）。提交工单开通后重试；试运行不执行上传，仍可能通过。 |
+| Fastly 返回 `401` 或 `403` | API Token 缺少 TLS 管理权限；请改用具备 TLS 管理权限的 Token，或换用其他目标。 |
+| 试运行成功但真实推送失败 | 试运行只验证凭据和域名存在。真实推送还要求证书链、私钥和证书内容被厂商接受；串行推送在第一个失败域名处停止，查看返回的厂商错误码。 |
 
-## Security and least privilege
+## 安全与最小权限
 
-For Aliyun, create a dedicated RAM user that is granted only the three actions this plugin uses. Do not use the primary account AccessKey or `AdministratorAccess`:
+阿里云建议创建专用 RAM 子账号，只授予本插件用到的三个动作，不要使用主账号 AccessKey，也不要使用 `AdministratorAccess`：
 
 ```json
 {
@@ -222,25 +222,25 @@ For Aliyun, create a dedicated RAM user that is granted only the three actions t
 }
 ```
 
-An exact-only domain list uses only `cdn:DescribeCdnDomainDetail` and `cdn:SetCdnDomainSSLCertificate`; `cdn:DescribeUserDomains` is required only when a wildcard entry must be expanded. Adjust the policy for your account and region, and confirm the current action names in the RAM console. Other providers follow the same least-privilege rule: grant only the scope needed to query domains and update HTTPS or certificate settings; for example, grant a Cloudflare token only custom-certificate edit access to the target Zone, not a global API key or administrator access. The Provider permissions section lists the minimal actions and official references for every target.
+仅精确域名列表只使用 `cdn:DescribeCdnDomainDetail` 和 `cdn:SetCdnDomainSSLCertificate`；只有通配符展开才需要 `cdn:DescribeUserDomains`。请按账号与地域调整策略，并在 RAM 控制台核对最新动作名。其他厂商同样遵循最小权限：只授予查询域名和更新 HTTPS/证书配置所需的范围，例如 Cloudflare Token 只授予对应 Zone 的自定义证书编辑权限，不要授予全局 API Key 或管理员权限。“厂商权限”一节列出了每个目标的最小动作和官方参考。
 
-- Secrets are encrypted by Nginx UI; the plugin process uses the decrypted values in memory only and does not write them to disk, logs, or plugin KV storage.
-- `cert.deploy` gives the plugin access to the certificate private key. Restrict access to the Nginx UI configuration directory, backups, and the host.
-- Install plugins only from trusted sources, preferably signed packages.
+- Secret 由 Nginx UI 加密存储；插件进程只在内存中使用解密后的值，不写磁盘、日志或插件 KV 存储。
+- `cert.deploy` 会让插件收到证书私钥。请限制 Nginx UI 配置目录、备份和宿主机的访问权限。
+- 请只安装可信来源、最好已签名的插件包。
 
-## Provider permissions
+## 厂商权限
 
-`cert.deploy` and `network` are plugin permissions. CDN provider credentials are a separate layer: grant a dedicated identity only the actions below, and verify the policy in the provider console. Read actions cover dry runs and pre-push queries; write actions upload or bind certificates.
+`cert.deploy` 和 `network` 是插件权限；CDN 厂商凭据是另一层权限。请为专用身份只授予下列动作，并在厂商控制台核对策略。读动作用于试运行和推送前查询；写动作用于上传证书或绑定 HTTPS。
 
-### Aliyun CDN
+### 阿里云 CDN
 
-| Action | Access | Purpose |
+| 动作 | 读写 | 用途 |
 | --- | --- | --- |
-| `cdn:DescribeUserDomains` | Read | Lists the account's CDN domains; used only when a wildcard entry is expanded. |
-| `cdn:DescribeCdnDomainDetail` | Read | Reads domain status and the current HTTPS configuration. |
-| `cdn:SetCdnDomainSSLCertificate` | Write | Uploads the certificate and enables HTTPS on a domain. |
+| `cdn:DescribeUserDomains` | 读 | 拉取账号下的 CDN 域名；仅在展开通配符条目时使用。 |
+| `cdn:DescribeCdnDomainDetail` | 读 | 读取域名状态和当前 HTTPS 配置。 |
+| `cdn:SetCdnDomainSSLCertificate` | 写 | 上传证书并为域名启用 HTTPS。 |
 
-Resource: `acs:cdn:*:*:domain/*`.
+资源：`acs:cdn:*:*:domain/*`。
 
 ```json
 {
@@ -259,20 +259,20 @@ Resource: `acs:cdn:*:*:domain/*`.
 }
 ```
 
-An exact-only domain list uses only `cdn:DescribeCdnDomainDetail` and `cdn:SetCdnDomainSSLCertificate`; `cdn:DescribeUserDomains` is required only for wildcard expansion. Official references:
+仅精确域名列表只使用 `cdn:DescribeCdnDomainDetail` 和 `cdn:SetCdnDomainSSLCertificate`；只有通配符展开才需要 `cdn:DescribeUserDomains`。官方参考：
 
 - [DescribeUserDomains](https://help.aliyun.com/zh/cdn/developer-reference/api-cdn-2018-05-10-describeuserdomains)
 - [DescribeCdnDomainDetail](https://help.aliyun.com/zh/cdn/developer-reference/api-cdn-2018-05-10-describecdndomaindetail)
 - [SetCdnDomainSSLCertificate](https://help.aliyun.com/zh/cdn/developer-reference/api-cdn-2018-05-10-setcdndomainsslcertificate)
 
-### Tencent Cloud CDN
+### 腾讯云 CDN
 
-| Action | Access | Purpose |
+| 动作 | 读写 | 用途 |
 | --- | --- | --- |
-| `cdn:DescribeDomainsConfig` | Read | Reads the domain configuration used by dry runs and by a push. |
-| `cdn:UpdateDomainConfig` | Write | Updates the HTTPS certificate configuration. |
+| `cdn:DescribeDomainsConfig` | 读 | 读取域名配置，供试运行和推送使用。 |
+| `cdn:UpdateDomainConfig` | 写 | 更新 HTTPS 证书配置。 |
 
-A real push reads the existing domain configuration before updating it, so credentials used for a push need both actions.
+真实推送会先读取域名现有配置再更新，因此用于推送的凭据同时需要读和写动作。
 
 ```json
 {
@@ -292,18 +292,18 @@ A real push reads the existing domain configuration before updating it, so crede
 }
 ```
 
-Official reference: [CDN console permissions](https://cloud.tencent.com/document/product/228/41867)
+官方参考：[CDN 控制台权限说明](https://cloud.tencent.com/document/product/228/41867)
 
-### Huawei Cloud CDN
+### 华为云 CDN
 
-| Action | Access | Purpose |
+| 动作 | 读写 | 用途 |
 | --- | --- | --- |
-| `cdn:configuration:queryDomainList` | Read | Lists CDN domains. |
-| `cdn:configuration:queryDomain` | Read | Reads one domain configuration. |
-| `cdn:configuration:queryDomains` | Read | Reads several domain configurations. |
-| `cdn:configuration:ModifyHttpsConf` | Write | Updates the HTTPS certificate configuration. |
+| `cdn:configuration:queryDomainList` | 读 | 列出 CDN 域名。 |
+| `cdn:configuration:queryDomain` | 读 | 读取单个域名配置。 |
+| `cdn:configuration:queryDomains` | 读 | 读取多个域名配置。 |
+| `cdn:configuration:ModifyHttpsConf` | 写 | 更新 HTTPS 证书配置。 |
 
-Custom IAM policy skeleton:
+自定义 IAM 策略骨架：
 
 ```json
 {
@@ -325,18 +325,18 @@ Custom IAM policy skeleton:
 }
 ```
 
-Official policy reference: [CDN policy authorization](https://support.huaweicloud.com/api-cdn/cdn_02_0122.html)
+官方策略参考：[CDN 策略授权](https://support.huaweicloud.com/api-cdn/cdn_02_0122.html)
 
-### Baidu AI Cloud CDN
+### 百度智能云 CDN
 
-| Permission | Access | Purpose |
+| 权限 | 读写 | 用途 |
 | --- | --- | --- |
-| `QueryDomainCerts` | Read | Lists the certificates bound to a domain. |
-| `UpsertDomainCerts` | Write | Adds or replaces the certificate bound to a domain. |
+| `QueryDomainCerts` | 读 | 查询域名已绑定的证书。 |
+| `UpsertDomainCerts` | 写 | 新增或替换域名绑定的证书。 |
 
-For least privilege, create a custom ACL with only these two permissions. The account also provides the system policies `CdnReadAccessPolicy` (read-only), `CdnOperateAccessPolicy` (operations), and `CdnFullAccessPolicy` (full access), which are broader than this plugin needs.
+最小权限应创建只包含这两个权限的自定义 ACL。账号还提供系统策略 `CdnReadAccessPolicy`（只读）、`CdnOperateAccessPolicy`（操作）和 `CdnFullAccessPolicy`（完全访问），范围都比本插件所需更宽。
 
-ACL example:
+ACL 示例：
 
 ```json
 {
@@ -352,20 +352,20 @@ ACL example:
 }
 ```
 
-For a single domain, replace `domain/*` with `domain/{domainName}`.
+单域名可把 `domain/*` 换成 `domain/{domainName}`。
 
-Official reference: [CDN certificate API permissions](https://cloud.baidu.com/doc/CDN/s/zk04vd3kw)
+官方参考：[CDN 证书 API 权限](https://cloud.baidu.com/doc/CDN/s/zk04vd3kw)
 
-### Volcengine CDN
+### 火山引擎 CDN
 
-| Action | Access | Purpose |
+| 动作 | 读写 | 用途 |
 | --- | --- | --- |
-| `CDN:ListCdnDomains` | Read | Lists CDN domains and their status. |
-| `CDN:AddCertificate` | Write | Uploads the certificate to CDN certificate hosting. |
-| `CDN:BatchDeployCert` | Write | Binds the certificate to domains. |
-| `IAM:Get*`, `IAM:List*` | Read | Required by the provider's IAM authorization path. |
+| `CDN:ListCdnDomains` | 读 | 列出 CDN 域名及其状态。 |
+| `CDN:AddCertificate` | 写 | 上传证书到 CDN 证书托管。 |
+| `CDN:BatchDeployCert` | 写 | 把证书绑定到域名。 |
+| `IAM:Get*`、`IAM:List*` | 读 | 厂商 IAM 授权链路必需。 |
 
-Policy JSON:
+策略 JSON：
 
 ```json
 {
@@ -387,48 +387,48 @@ Policy JSON:
 }
 ```
 
-The policy must include `IAM:Get*` and `IAM:List*`; CDN calls fail under a restricted identity without them. The requirement comes from the custom-policy page. Official references: [Volcengine system preset policies](https://www.volcengine.com/docs/information-delivery-network/system-pre-set-strategy) and [custom policies](https://www.volcengine.com/docs/information-delivery-network/user-defined-policies).
+策略必须包含 `IAM:Get*` 和 `IAM:List*`；受限身份缺少它们时 CDN 调用会失败。该要求来自自定义策略页。官方参考：[火山引擎系统预设策略](https://www.volcengine.com/docs/information-delivery-network/system-pre-set-strategy) 和 [自定义策略](https://www.volcengine.com/docs/information-delivery-network/user-defined-policies)。
 
-### Qiniu CDN
+### 七牛云 CDN
 
-| Action | Access | Purpose |
+| 动作 | 读写 | 用途 |
 | --- | --- | --- |
-| `cdn/GetDomainInfo` | Read | Reads domain status and the current HTTPS protocol. |
-| `cdn/UpdateHttps` | Write | Binds the certificate and enables HTTPS. |
+| `cdn/GetDomainInfo` | 读 | 读取域名状态和当前 HTTPS 协议。 |
+| `cdn/UpdateHttps` | 写 | 绑定证书并启用 HTTPS。 |
 
-Scope the policy with QRN resources limited to the target domains, and verify the generated QRN in the Qiniu IAM console. Certificate upload uses `POST /sslcert`; its IAM Action is not published in the official CDN action table, so the required upload permission could not be confirmed from official documentation. Confirm it in the Qiniu IAM console. Official reference: [Qiniu CDN actions](https://developer.qiniu.com/af/12493/cdn-actions)
+使用 QRN 资源把策略限定到目标域名，并在七牛 IAM 控制台核对生成的 QRN。证书上传使用 `POST /sslcert`，其 IAM Action 未在官方 CDN 操作表中公开，所需上传权限未能从官方文档确认；请在七牛 IAM 控制台核对。官方参考：[七牛 CDN 操作](https://developer.qiniu.com/af/12493/cdn-actions)
 
 ### UCloud CDN
 
-UCloud provides an IAM and AccessKey authorization model, but the public UCDN documentation does not list the IAM Action names or policy syntax for the calls this plugin makes (`GetUcdnDomainInfoList`, `AddCertificate`, and `UpdateUcdnDomainHttpsConfigV2`). The exact least-privilege policy could not be confirmed from official documentation. Use a dedicated least-privilege subaccount and confirm its UCDN permissions in the UCloud console before deployment. Official reference: [GetUcdnDomainInfoList](https://docs.ucloud.cn/api/ucdn-api/get_ucdn_domain_info_list)
+UCloud 存在 IAM 和 AccessKey 授权模型，但公开的 UCDN 文档没有列出本插件所调用接口（`GetUcdnDomainInfoList`、`AddCertificate`、`UpdateUcdnDomainHttpsConfigV2`）的 IAM Action 名与策略语法。确切的最小权限策略未能从官方文档确认。请使用专用的最小权限子账号，并在部署前于 UCloud 控制台确认其 UCDN 权限。官方参考：[GetUcdnDomainInfoList](https://docs.ucloud.cn/api/ucdn-api/get_ucdn_domain_info_list)
 
 ### Cloudflare CDN
 
-Grant the API token the Zone-level `SSL and Certificates` permission: Read for dry runs, Edit for real pushes. Limit the token to the target Zone. The token does not need Zone:Read or any Account permission. Official reference: [Create a custom certificate](https://developers.cloudflare.com/api/ssl/custom-certificates/methods/create/)
+为 API Token 授予 Zone 级 `SSL and Certificates` 权限：试运行需要 Read，真实推送需要 Edit。Token 限定到目标 Zone；不需要 Zone:Read 或任何 Account 权限。官方参考：[创建自定义证书](https://developers.cloudflare.com/api/ssl/custom-certificates/methods/create/)
 
 ### Bunny CDN
 
-Create a scoped API key with `PullZone.Read` and `PullZone.Update`, and restrict the key resource to the target Pull Zone. An account API Key grants broader access and does not meet the least-privilege requirement. Official reference: [Scoped API keys](https://bunny.net/docs/api-reference/scoped-api-keys)
+创建 scoped API Key，授予 `PullZone.Read` 和 `PullZone.Update`，并把资源限定到目标 Pull Zone。账号级 API Key 权限过宽，不满足最小权限。官方参考：[Scoped API keys](https://bunny.net/docs/api-reference/scoped-api-keys)
 
 ### Fastly CDN
 
-Use a token with the `tls_admin` role for writes or `tls_viewer` for read-only dry runs, or a single-role token with `tls_access:true`. Token scope is `global` for write and `global:read` for read-only; the scopes `tls:read` and `tls:write` do not exist. Official references: [User API tokens](https://www.fastly.com/documentation/reference/api/auth-tokens/user/) and [Automation Tokens](https://www.fastly.com/documentation/reference/api/auth-tokens/automation/)
+写操作使用带 `tls_admin` 角色的 Token，只读试运行可用 `tls_viewer`；也可使用带 `tls_access:true` 的单角色 Token。Token scope 写为 `global`、只读为 `global:read`；不存在 `tls:read` 或 `tls:write`。官方参考：[User API tokens](https://www.fastly.com/documentation/reference/api/auth-tokens/user/) 和 [Automation Tokens](https://www.fastly.com/documentation/reference/api/auth-tokens/automation/)
 
-## Build
+## 构建
 
-Requirements:
+依赖：
 
-- Go >= 1.27.1 (required by plugin SDK `v0.1.2`).
-- bash, tar, and `sha256sum`; when `sha256sum` is unavailable on macOS, `scripts/pack.sh` falls back to `shasum -a 256`.
-- Network access for the first build to download Go modules; versions are locked in `go.mod` and `go.sum`.
+- Go >= 1.27.1（插件 SDK `v0.1.2` 的要求）。
+- bash、tar，以及 `sha256sum`（macOS 上没有时，`scripts/pack.sh` 会回退到 `shasum -a 256`）。
+- 首次构建需要能下载 Go module；版本已锁定在 `go.mod` / `go.sum`。
 
-Build all four platforms:
+构建四个平台：
 
 ```bash
 bash scripts/build.sh
 ```
 
-The script cross-compiles with `CGO_ENABLED=0` and the flags `-trimpath`, `-buildvcs=false`, `-gcflags=all=-l`, and `-ldflags "-s -w -buildid="`, writing to:
+脚本使用 `CGO_ENABLED=0` 交叉编译，参数包括 `-trimpath`、`-buildvcs=false`、`-gcflags=all=-l` 和 `-ldflags "-s -w -buildid="`，输出到：
 
 ```text
 dist/linux-amd64/aliyun-cdn-cert
@@ -437,38 +437,38 @@ dist/windows-amd64/aliyun-cdn-cert.exe
 dist/darwin-arm64/aliyun-cdn-cert
 ```
 
-Set `GO` to override the Go executable, for example `GO=/path/to/go bash scripts/build.sh`.
+可以通过 `GO` 覆盖 Go 可执行文件，例如 `GO=/path/to/go bash scripts/build.sh`。
 
-Package:
+打包：
 
 ```bash
 bash scripts/pack.sh
 ```
 
-The script reads `id` and `version` from `plugin.json`, assembles `package/` with `plugin.json`, `README.md`, `README.zh-CN.md`, `LICENSE`, `keys/primary.pub`, `keys/README.md`, and `dist/` at the root, and produces:
+脚本从 `plugin.json` 读取 `id` 和 `version`，组装 `package/`（根目录为 `plugin.json`、`README.md`、`README.en.md`、`LICENSE`、`keys/primary.pub`、`keys/README.md` 和 `dist/`），生成：
 
 ```text
 release/io.github.limuhua.cdn-cert-2.1.1.tar.gz
 release/io.github.limuhua.cdn-cert-2.1.1.tar.gz.sha256
 ```
 
-The tar archive uses an explicit file list and contains no `./` prefixes, absolute paths, `..`, symlinks, or hard links. It includes only the public `keys/primary.pub` and `keys/README.md`, never private keys or backups. The unsigned package contains 15 entries.
+tar 使用显式文件列表，不产生 `./` 前缀、绝对路径、`..`、符号链接或硬链接；只包含公开的 `keys/primary.pub` 与 `keys/README.md`，不含任何私钥或备份。未签名包共 15 个条目。
 
-Sign:
+签名：
 
 ```bash
 KEY_DIR=/path/outside/repo SIGNER_DIR=/path/outside/repo bash scripts/sign.sh
 ```
 
-`KEY_DIR` must be outside the repository and contain `signing.key`; `SIGNER_DIR` defaults to `KEY_DIR` and must contain `plugin.signer` and `plugin.signer.minisig`. `scripts/sign.sh` first checks that the trusted comment of `plugin.signer.minisig` contains `signer:<id>` for the current manifest and fails on a mismatch; it then runs `nginx-ui plugin pack` to produce:
+`KEY_DIR` 必须在仓库外，且包含 `signing.key`；`SIGNER_DIR` 默认等于 `KEY_DIR`，需包含 `plugin.signer` 和 `plugin.signer.minisig`。`scripts/sign.sh` 会先检查 `plugin.signer.minisig` 的 trusted comment 是否包含当前 manifest 的 `signer:<id>`，不匹配时直接失败；然后用 `nginx-ui plugin pack` 输出：
 
 ```text
 release/signed/io.github.limuhua.cdn-cert-2.1.1.tar.gz
 release/signed/io.github.limuhua.cdn-cert-2.1.1.tar.gz.sha256
 ```
 
-The signed package contains 20 entries: the unsigned payload plus the `keys/` directory entry, `plugin.signer`, `plugin.signer.minisig`, `plugin.sums`, and `plugin.sums.minisig`. `plugin.sums` lists every regular payload file plus `plugin.signer` and `plugin.signer.minisig`, so it grows from 10 to 12 lines. Private keys must be stored outside the repository and never committed or published; `keys/README.md` documents key certification, re-certification commands, and the `primary.pub` trust anchor. Set `NGINX_UI` to override the nginx-ui executable.
+签名包共 20 个条目：未签名载荷之外还有 `keys/` 目录条目，以及 `plugin.signer`、`plugin.signer.minisig`、`plugin.sums`、`plugin.sums.minisig`。`plugin.sums` 列出载荷中的所有普通文件，外加 `plugin.signer` 和 `plugin.signer.minisig`，因此会从 10 行变为 12 行。私钥必须保存在仓库外，绝不提交或发布；`keys/README.md` 记录了密钥认证、重认证命令和 `primary.pub` 信任锚。可用 `NGINX_UI` 指定 nginx-ui 可执行文件。
 
-## License
+## 许可证
 
-AGPL-3.0, copyright LiMuhua 2026. See `LICENSE` in the package root.
+AGPL-3.0，版权 LiMuhua 2026。见包根目录的 `LICENSE`。
