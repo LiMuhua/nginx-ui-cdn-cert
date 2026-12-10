@@ -6,8 +6,8 @@ import (
 
 	sdk "github.com/nginxui/plugin-sdk-go"
 
-	"github.com/limuhua/aliyun-cdn-cert/internal/provider"
-	"github.com/limuhua/aliyun-cdn-cert/internal/target"
+	"github.com/limuhua/cdn-cert/internal/provider"
+	"github.com/limuhua/cdn-cert/internal/target"
 )
 
 // ucloudAPIError is the classified API envelope error. The remote Message is

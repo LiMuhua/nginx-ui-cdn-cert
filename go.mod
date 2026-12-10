@@ -1,4 +1,4 @@
-module github.com/limuhua/aliyun-cdn-cert
+module github.com/limuhua/cdn-cert
 
 go 1.27.1
 

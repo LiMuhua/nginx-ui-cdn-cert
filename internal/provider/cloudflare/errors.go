@@ -8,7 +8,7 @@ import (
 
 	sdk "github.com/nginxui/plugin-sdk-go"
 
-	"github.com/limuhua/aliyun-cdn-cert/internal/provider"
+	"github.com/limuhua/cdn-cert/internal/provider"
 )
 
 // cloudflareAPIError is the classified envelope error. Remote error messages

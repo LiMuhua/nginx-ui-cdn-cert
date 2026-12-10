@@ -134,10 +134,10 @@ Nginx UI 不强制限制插件的网络访问；`network_hosts` 只是向安装�
 
 | 平台键 | 文件 | 说明 |
 | --- | --- | --- |
-| `linux-amd64` | `dist/linux-amd64/aliyun-cdn-cert` | 常见 x86_64 Linux 服务器。 |
-| `linux-arm64` | `dist/linux-arm64/aliyun-cdn-cert` | ARM64 Linux 服务器、部分容器环境。 |
-| `windows-amd64` | `dist/windows-amd64/aliyun-cdn-cert.exe` | Windows x64 上的 Nginx UI。 |
-| `darwin-arm64` | `dist/darwin-arm64/aliyun-cdn-cert` | Apple Silicon macOS。 |
+| `linux-amd64` | `dist/linux-amd64/cdn-cert` | 常见 x86_64 Linux 服务器。 |
+| `linux-arm64` | `dist/linux-arm64/cdn-cert` | ARM64 Linux 服务器、部分容器环境。 |
+| `windows-amd64` | `dist/windows-amd64/cdn-cert.exe` | Windows x64 上的 Nginx UI。 |
+| `darwin-arm64` | `dist/darwin-arm64/cdn-cert` | Apple Silicon macOS。 |
 
 四个可执行文件都是 `CGO_ENABLED=0` 的静态二进制，路径与 `plugin.json` 的 `server.executables` 一一对应。Nginx UI 安装插件包时会按清单设置执行权限。
 
@@ -431,10 +431,10 @@ bash scripts/build.sh
 脚本使用 `CGO_ENABLED=0` 交叉编译，参数包括 `-trimpath`、`-buildvcs=false`、`-gcflags=all=-l` 和 `-ldflags "-s -w -buildid="`，输出到：
 
 ```text
-dist/linux-amd64/aliyun-cdn-cert
-dist/linux-arm64/aliyun-cdn-cert
-dist/windows-amd64/aliyun-cdn-cert.exe
-dist/darwin-arm64/aliyun-cdn-cert
+dist/linux-amd64/cdn-cert
+dist/linux-arm64/cdn-cert
+dist/windows-amd64/cdn-cert.exe
+dist/darwin-arm64/cdn-cert
 ```
 
 可以通过 `GO` 覆盖 Go 可执行文件，例如 `GO=/path/to/go bash scripts/build.sh`。
