@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="CDN certificate deployment">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2563EB"/>
+      <stop offset="0.55" stop-color="#0284C7"/>
+      <stop offset="1" stop-color="#06B6D4"/>
+    </linearGradient>
+    <linearGradient id="doc" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0C4A6E"/>
+      <stop offset="1" stop-color="#082F49"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="240" height="240" rx="52" fill="url(#bg)"/>
+  <g fill="#FFFFFF">
+    <circle cx="92" cy="112" r="30"/>
+    <circle cx="132" cy="90" r="40"/>
+    <circle cx="172" cy="114" r="26"/>
+    <rect x="62" y="104" width="126" height="46" rx="23"/>
+  </g>
+  <rect x="92" y="142" width="76" height="86" rx="12" fill="url(#doc)"/>
+  <path d="M106 184 L122 200 L150 170" fill="none" stroke="#FFFFFF" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
