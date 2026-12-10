@@ -184,7 +184,7 @@
               "key": "cdn_domain",
               "type": "textarea",
               "display_name": "加速域名",
-              "help_text": "每行一个，或用逗号、分号、空格分隔；支持精确域名或 *.example.com 通配符；不接受 IP 地址。",
+              "help_text": "每行一个，或用逗号、分号、空格分隔；支持精确域名或 *.example.com 通配符，通配符能力取决于目标类型；不接受 IP 地址。",
               "required": true
             },
             {
@@ -222,7 +222,7 @@
               "key": "cdn_domain",
               "type": "textarea",
               "display_name": "加速域名",
-              "help_text": "每行一个，或用逗号、分号、空格分隔；支持精确域名或 *.example.com 通配符；不接受 IP 地址。",
+              "help_text": "每行一个，或用逗号、分号、空格分隔；支持精确域名或 *.example.com 通配符，通配符能力取决于目标类型；不接受 IP 地址。",
               "required": true
             }
           ]
@@ -260,7 +260,7 @@
               "key": "cdn_domain",
               "type": "textarea",
               "display_name": "加速域名",
-              "help_text": "每行一个，或用逗号、分号、空格分隔；支持精确域名或 *.example.com 通配符；不接受 IP 地址。",
+              "help_text": "每行一个，或用逗号、分号、空格分隔；支持精确域名或 *.example.com 通配符，通配符能力取决于目标类型；不接受 IP 地址。",
               "required": true
             }
           ]
@@ -291,7 +291,7 @@
               "key": "cdn_domain",
               "type": "textarea",
               "display_name": "加速域名",
-              "help_text": "每行一个，或用逗号、分号、空格分隔；支持精确域名或 *.example.com 通配符；不接受 IP 地址。",
+              "help_text": "每行一个，或用逗号、分号、空格分隔；支持精确域名或 *.example.com 通配符，通配符能力取决于目标类型；不接受 IP 地址。",
               "required": true
             }
           ]
@@ -322,7 +322,7 @@
               "key": "cdn_domain",
               "type": "textarea",
               "display_name": "加速域名",
-              "help_text": "每行一个，或用逗号、分号、空格分隔；支持精确域名或 *.example.com 通配符；不接受 IP 地址。",
+              "help_text": "每行一个，或用逗号、分号、空格分隔；支持精确域名或 *.example.com 通配符，通配符能力取决于目标类型；不接受 IP 地址。",
               "required": true
             }
           ]
@@ -353,7 +353,7 @@
               "key": "cdn_domain",
               "type": "textarea",
               "display_name": "加速域名",
-              "help_text": "每行一个，或用逗号、分号、空格分隔；支持精确域名或 *.example.com 通配符；不接受 IP 地址。",
+              "help_text": "每行一个，或用逗号、分号、空格分隔；支持精确域名或 *.example.com 通配符，通配符能力取决于目标类型；不接受 IP 地址。",
               "required": true
             }
           ]
@@ -391,7 +391,7 @@
               "key": "cdn_domain",
               "type": "textarea",
               "display_name": "加速域名",
-              "help_text": "每行一个，或用逗号、分号、空格分隔；支持精确域名或 *.example.com 通配符；不接受 IP 地址。",
+              "help_text": "每行一个，或用逗号、分号、空格分隔；支持精确域名或 *.example.com 通配符，通配符能力取决于目标类型；不接受 IP 地址。",
               "required": true
             }
           ]
@@ -421,7 +421,7 @@
               "key": "cdn_domain",
               "type": "textarea",
               "display_name": "加速域名",
-              "help_text": "每行一个，或用逗号、分号、空格分隔；支持精确域名或 *.example.com 通配符；不接受 IP 地址。",
+              "help_text": "每行一个，或用逗号、分号、空格分隔；支持精确域名或 *.example.com 通配符，通配符能力取决于目标类型；不接受 IP 地址。",
               "required": true
             }
           ]
@@ -451,7 +451,7 @@
               "key": "cdn_domain",
               "type": "textarea",
               "display_name": "加速域名",
-              "help_text": "每行一个，或用逗号、分号、空格分隔；支持精确域名或 *.example.com 通配符；不接受 IP 地址。",
+              "help_text": "每行一个，或用逗号、分号、空格分隔；支持精确域名或 *.example.com 通配符，通配符能力取决于目标类型；不接受 IP 地址。",
               "required": true
             }
           ]
@@ -466,7 +466,7 @@
               "key": "api_token",
               "type": "text",
               "display_name": "API Token",
-              "help_text": "Fastly API Token。",
+              "help_text": "Fastly API Token，用于管理 TLS 证书。",
               "required": true,
               "secret": true
             },
@@ -481,7 +481,7 @@
               "key": "cdn_domain",
               "type": "textarea",
               "display_name": "加速域名",
-              "help_text": "每行一个，或用逗号、分号、空格分隔；支持精确域名或 *.example.com 通配符；不接受 IP 地址。",
+              "help_text": "每行一个，或用逗号、分号、空格分隔；支持精确域名或 *.example.com 通配符，通配符能力取决于目标类型；不接受 IP 地址。",
               "required": true
             }
           ]
