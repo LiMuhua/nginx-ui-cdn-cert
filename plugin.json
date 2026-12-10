@@ -168,7 +168,7 @@
               "key": "access_key_id",
               "type": "text",
               "display_name": "AccessKey ID",
-              "help_text": "阿里云 AccessKey ID。建议使用仅具 CDN 证书权限的 RAM 子账号。",
+              "help_text": "阿里云 AccessKey ID。建议使用仅具所需权限的子账号。",
               "required": true,
               "secret": true
             },
@@ -184,14 +184,14 @@
               "key": "cdn_domain",
               "type": "textarea",
               "display_name": "加速域名",
-              "help_text": "每行一个，或用逗号、分号、空格分隔，共 1–100 个；支持精确域名或 *.example.com，阿里云会先展开账号下的匹配域名。仅阿里云支持通配符，不接受 IP 地址。",
+              "help_text": "每行一个，或用逗号、分号、空格分隔；支持精确域名或 *.example.com 通配符；不接受 IP 地址。",
               "required": true
             },
             {
               "key": "cert_region",
               "type": "text",
               "display_name": "证书区域",
-              "help_text": "留空使用 cn-hangzhou；国际站填 ap-southeast-1。",
+              "help_text": "可选；留空使用默认区域。",
               "required": false
             }
           ]
@@ -206,7 +206,7 @@
               "key": "secret_id",
               "type": "text",
               "display_name": "Secret ID",
-              "help_text": "腾讯云 API Secret ID。建议使用仅具 CDN 配置权限的子账号。",
+              "help_text": "腾讯云 API Secret ID。建议使用仅具所需权限的子账号。",
               "required": true,
               "secret": true
             },
@@ -222,7 +222,7 @@
               "key": "cdn_domain",
               "type": "textarea",
               "display_name": "加速域名",
-              "help_text": "每行一个，或用逗号、分号、空格分隔，共 1–100 个。仅支持精确裸主机名，不支持通配符或 IP 地址。",
+              "help_text": "每行一个，或用逗号、分号、空格分隔；支持精确域名或 *.example.com 通配符；不接受 IP 地址。",
               "required": true
             }
           ]
@@ -237,7 +237,7 @@
               "key": "access_key_id",
               "type": "text",
               "display_name": "AccessKey ID",
-              "help_text": "华为云 AccessKey ID。建议使用仅具 CDN 配置权限的子账号。",
+              "help_text": "华为云 AccessKey ID。建议使用仅具所需权限的子账号。",
               "required": true,
               "secret": true
             },
@@ -260,7 +260,7 @@
               "key": "cdn_domain",
               "type": "textarea",
               "display_name": "加速域名",
-              "help_text": "每行一个，或用逗号、分号、空格分隔，共 1–100 个。仅支持精确裸主机名，不支持通配符或 IP 地址。",
+              "help_text": "每行一个，或用逗号、分号、空格分隔；支持精确域名或 *.example.com 通配符；不接受 IP 地址。",
               "required": true
             }
           ]
@@ -275,7 +275,7 @@
               "key": "access_key_id",
               "type": "text",
               "display_name": "AccessKey ID",
-              "help_text": "百度智能云 AccessKey ID。建议使用仅具 CDN 证书权限的子账号。",
+              "help_text": "百度智能云 AccessKey ID。建议使用仅具所需权限的子账号。",
               "required": true,
               "secret": true
             },
@@ -291,7 +291,7 @@
               "key": "cdn_domain",
               "type": "textarea",
               "display_name": "加速域名",
-              "help_text": "每行一个，或用逗号、分号、空格分隔，共 1–100 个。仅支持精确裸主机名，不支持通配符或 IP 地址。",
+              "help_text": "每行一个，或用逗号、分号、空格分隔；支持精确域名或 *.example.com 通配符；不接受 IP 地址。",
               "required": true
             }
           ]
@@ -306,7 +306,7 @@
               "key": "access_key_id",
               "type": "text",
               "display_name": "AccessKey ID",
-              "help_text": "火山引擎 AccessKey ID。建议使用仅具 CDN 证书权限的子账号。",
+              "help_text": "火山引擎 AccessKey ID。建议使用仅具所需权限的子账号。",
               "required": true,
               "secret": true
             },
@@ -322,7 +322,7 @@
               "key": "cdn_domain",
               "type": "textarea",
               "display_name": "加速域名",
-              "help_text": "每行一个，或用逗号、分号、空格分隔，共 1–100 个。仅支持精确裸主机名，不支持通配符或 IP 地址；账号需已开通 CDN 证书托管。",
+              "help_text": "每行一个，或用逗号、分号、空格分隔；支持精确域名或 *.example.com 通配符；不接受 IP 地址。",
               "required": true
             }
           ]
@@ -337,7 +337,7 @@
               "key": "access_key",
               "type": "text",
               "display_name": "Access Key",
-              "help_text": "七牛云 Access Key。建议使用仅具证书和域名权限的子账号。",
+              "help_text": "七牛云 Access Key。建议使用仅具所需权限的子账号。",
               "required": true,
               "secret": true
             },
@@ -353,7 +353,7 @@
               "key": "cdn_domain",
               "type": "textarea",
               "display_name": "加速域名",
-              "help_text": "每行一个，或用逗号、分号、空格分隔，共 1–100 个。仅支持精确裸主机名，不支持通配符或 IP 地址。",
+              "help_text": "每行一个，或用逗号、分号、空格分隔；支持精确域名或 *.example.com 通配符；不接受 IP 地址。",
               "required": true
             }
           ]
@@ -368,7 +368,7 @@
               "key": "public_key",
               "type": "text",
               "display_name": "API 公钥",
-              "help_text": "UCloud API 公钥（AccessKey ID）。建议使用仅具 CDN 配置权限的子账号。",
+              "help_text": "UCloud API 公钥（AccessKey ID）。建议使用仅具所需权限的子账号。",
               "required": true,
               "secret": true
             },
@@ -384,14 +384,14 @@
               "key": "project_id",
               "type": "text",
               "display_name": "项目 ID",
-              "help_text": "可选；子账号密钥必须填写，留空使用默认项目。",
+              "help_text": "可选；留空使用默认项目。",
               "required": false
             },
             {
               "key": "cdn_domain",
               "type": "textarea",
               "display_name": "加速域名",
-              "help_text": "每行一个，或用逗号、分号、空格分隔，共 1–100 个。仅支持精确裸主机名，不支持通配符或 IP 地址。",
+              "help_text": "每行一个，或用逗号、分号、空格分隔；支持精确域名或 *.example.com 通配符；不接受 IP 地址。",
               "required": true
             }
           ]
@@ -406,7 +406,7 @@
               "key": "api_token",
               "type": "text",
               "display_name": "API Token",
-              "help_text": "Cloudflare API Token，仅授予 Zone 自定义证书编辑权限。",
+              "help_text": "Cloudflare API Token，用于管理 Zone 自定义证书。",
               "required": true,
               "secret": true
             },
@@ -414,14 +414,14 @@
               "key": "zone_id",
               "type": "text",
               "display_name": "Zone ID",
-              "help_text": "域名所在 Zone ID，可在 Cloudflare 控制台概览页查看；Zone 自定义证书需 Business 或 Enterprise 套餐。",
+              "help_text": "域名所在 Zone ID，可在 Cloudflare 控制台概览页查看。",
               "required": true
             },
             {
               "key": "cdn_domain",
               "type": "textarea",
               "display_name": "加速域名",
-              "help_text": "每行一个，或用逗号、分号、空格分隔，共 1–100 个。仅支持精确裸主机名，不支持通配符或 IP 地址。",
+              "help_text": "每行一个，或用逗号、分号、空格分隔；支持精确域名或 *.example.com 通配符；不接受 IP 地址。",
               "required": true
             }
           ]
@@ -436,7 +436,7 @@
               "key": "api_key",
               "type": "text",
               "display_name": "API Key",
-              "help_text": "拥有该 Pull Zone 的 Bunny CDN 账号 API Key。",
+              "help_text": "Bunny CDN 账号 API Key。",
               "required": true,
               "secret": true
             },
@@ -451,7 +451,7 @@
               "key": "cdn_domain",
               "type": "textarea",
               "display_name": "加速域名",
-              "help_text": "每行一个，或用逗号、分号、空格分隔，共 1–100 个。仅支持精确裸主机名，不支持通配符或 IP 地址。",
+              "help_text": "每行一个，或用逗号、分号、空格分隔；支持精确域名或 *.example.com 通配符；不接受 IP 地址。",
               "required": true
             }
           ]
@@ -466,7 +466,7 @@
               "key": "api_token",
               "type": "text",
               "display_name": "API Token",
-              "help_text": "具备 TLS 管理权限的 Fastly API Token。",
+              "help_text": "Fastly API Token。",
               "required": true,
               "secret": true
             },
@@ -481,7 +481,7 @@
               "key": "cdn_domain",
               "type": "textarea",
               "display_name": "加速域名",
-              "help_text": "每行一个，或用逗号、分号、空格分隔，共 1–100 个。仅支持精确裸主机名，不支持通配符或 IP 地址。",
+              "help_text": "每行一个，或用逗号、分号、空格分隔；支持精确域名或 *.example.com 通配符；不接受 IP 地址。",
               "required": true
             }
           ]
