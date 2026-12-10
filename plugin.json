@@ -2,7 +2,7 @@
   "$schema": "https://raw.githubusercontent.com/nginxui/plugin-spec/main/schema/plugin.schema.json",
   "id": "io.github.limuhua.cdn-cert",
   "name": "CDN Certificate Deploy",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "description": "Provides CDN synchronization for certificate deployment, supporting Aliyun, Tencent Cloud, Huawei Cloud, Baidu AI Cloud, Volcengine, Qiniu, UCloud, Cloudflare, Bunny, and Fastly.",
   "author": "LiMuhua",
   "api_version": 1,
@@ -10,10 +10,114 @@
   "i18n": {
     "zh_CN": {
       "name": "CDN 证书部署",
-      "description": "为证书部署提供CDN同步能力，支持阿里云、腾讯云、华为云、百度智能云、火山引擎、七牛云、UCloud、Cloudflare、Bunny、Fastly",
+      "description": "为证书部署提供 CDN 同步能力，支持阿里云、腾讯云、华为云、百度智能云、火山引擎、七牛云、UCloud、Cloudflare、Bunny 和 Fastly。",
       "permission_reasons": {
-        "cert.deploy": "Nginx UI 部署证书时，插件需要接收证书与私钥，才能上传到所选 CDN。",
-        "network": "插件需要调用所选 CDN 厂商的 API，把证书设置到配置的加速域名。"
+        "cert.deploy": "Nginx UI 将证书部署到 CDN 目标时，插件需要接收证书与私钥。",
+        "network": "插件需要调用所选 CDN 厂商的 API，为已配置的加速域名设置证书。"
+      }
+    },
+    "zh_TW": {
+      "name": "CDN 憑證部署",
+      "description": "為憑證部署提供 CDN 同步功能，支援阿里雲、騰訊雲、華為雲、百度智能雲、火山引擎、七牛雲、UCloud、Cloudflare、Bunny 與 Fastly。",
+      "permission_reasons": {
+        "cert.deploy": "Nginx UI 將憑證部署至 CDN 目標時，外掛需要接收憑證與私密金鑰。",
+        "network": "外掛需要呼叫所選 CDN 廠商的 API，為已設定的加速網域設定憑證。"
+      }
+    },
+    "fr_FR": {
+      "name": "Déploiement de certificats CDN",
+      "description": "Synchronisation CDN pour le déploiement de certificats, compatible avec Aliyun, Tencent Cloud, Huawei Cloud, Baidu AI Cloud, Volcengine, Qiniu, UCloud, Cloudflare, Bunny et Fastly.",
+      "permission_reasons": {
+        "cert.deploy": "Recevoir le certificat et la clé privée lorsque Nginx UI déploie un certificat sur une cible CDN.",
+        "network": "Appeler l'API du fournisseur CDN sélectionné et installer le certificat sur les domaines accélérés configurés."
+      }
+    },
+    "es": {
+      "name": "Despliegue de certificados CDN",
+      "description": "Sincronización de CDN para el despliegue de certificados, compatible con Aliyun, Tencent Cloud, Huawei Cloud, Baidu AI Cloud, Volcengine, Qiniu, UCloud, Cloudflare, Bunny y Fastly.",
+      "permission_reasons": {
+        "cert.deploy": "Recibir el certificado y la clave privada cuando Nginx UI despliega un certificado en un destino CDN.",
+        "network": "Llamar a la API del proveedor de CDN seleccionado y aplicar el certificado a los dominios acelerados configurados."
+      }
+    },
+    "de_DE": {
+      "name": "CDN-Zertifikatsbereitstellung",
+      "description": "CDN-Synchronisierung für die Bereitstellung von Zertifikaten; unterstützt werden Aliyun, Tencent Cloud, Huawei Cloud, Baidu AI Cloud, Volcengine, Qiniu, UCloud, Cloudflare, Bunny und Fastly.",
+      "permission_reasons": {
+        "cert.deploy": "Das Zertifikat und den privaten Schlüssel empfangen, wenn Nginx UI ein Zertifikat an ein CDN-Ziel bereitstellt.",
+        "network": "Die API des ausgewählten CDN-Anbieters aufrufen und das Zertifikat für die konfigurierten CDN-Domains einrichten."
+      }
+    },
+    "ru_RU": {
+      "name": "Развёртывание сертификатов CDN",
+      "description": "Синхронизация с CDN при развёртывании сертификатов; поддерживаются Aliyun, Tencent Cloud, Huawei Cloud, Baidu AI Cloud, Volcengine, Qiniu, UCloud, Cloudflare, Bunny и Fastly.",
+      "permission_reasons": {
+        "cert.deploy": "Получать сертификат и закрытый ключ, когда Nginx UI развёртывает сертификат на CDN-площадку.",
+        "network": "Вызывать API выбранного провайдера CDN и устанавливать сертификат на настроенные ускоренные домены."
+      }
+    },
+    "vi_VN": {
+      "name": "Triển khai chứng chỉ CDN",
+      "description": "Đồng bộ CDN khi triển khai chứng chỉ, hỗ trợ Aliyun, Tencent Cloud, Huawei Cloud, Baidu AI Cloud, Volcengine, Qiniu, UCloud, Cloudflare, Bunny và Fastly.",
+      "permission_reasons": {
+        "cert.deploy": "Nhận chứng chỉ và khóa riêng khi Nginx UI triển khai chứng chỉ đến đích CDN.",
+        "network": "Gọi API của nhà cung cấp CDN đã chọn và đặt chứng chỉ trên các tên miền tăng tốc đã cấu hình."
+      }
+    },
+    "ko_KR": {
+      "name": "CDN 인증서 배포",
+      "description": "인증서 배포 시 CDN 동기화를 제공하며 Aliyun, Tencent Cloud, Huawei Cloud, Baidu AI Cloud, Volcengine, Qiniu, UCloud, Cloudflare, Bunny, Fastly를 지원합니다.",
+      "permission_reasons": {
+        "cert.deploy": "Nginx UI가 인증서를 CDN 대상에 배포할 때 인증서와 개인 키를 받기 위한 권한입니다.",
+        "network": "선택한 CDN 공급자의 API를 호출하고 구성된 가속 도메인에 인증서를 설정하기 위한 권한입니다."
+      }
+    },
+    "tr_TR": {
+      "name": "CDN Sertifika Dağıtımı",
+      "description": "Sertifika dağıtımı için CDN eşitlemesi sağlar; Aliyun, Tencent Cloud, Huawei Cloud, Baidu AI Cloud, Volcengine, Qiniu, UCloud, Cloudflare, Bunny ve Fastly desteklenir.",
+      "permission_reasons": {
+        "cert.deploy": "Nginx UI bir sertifikayı CDN hedefine dağıtırken sertifikayı ve özel anahtarı almak için kullanılır.",
+        "network": "Seçilen CDN sağlayıcısının API'sini çağırmak ve yapılandırılmış CDN alan adlarına sertifikayı kurmak için kullanılır."
+      }
+    },
+    "ar": {
+      "name": "نشر شهادات CDN",
+      "description": "مزامنة CDN لنشر الشهادات، مع دعم Aliyun وTencent Cloud وHuawei Cloud وBaidu AI Cloud وVolcengine وQiniu وUCloud وCloudflare وBunny وFastly.",
+      "permission_reasons": {
+        "cert.deploy": "لتلقي الشهادة والمفتاح الخاص عندما تنشر Nginx UI شهادة إلى هدف CDN.",
+        "network": "لاستدعاء واجهة API الخاصة بمزوّد CDN المحدد وتعيين الشهادة على النطاقات المسرّعة المهيّأة."
+      }
+    },
+    "uk_UA": {
+      "name": "Розгортання сертифікатів CDN",
+      "description": "Синхронізація з CDN під час розгортання сертифікатів; підтримуються Aliyun, Tencent Cloud, Huawei Cloud, Baidu AI Cloud, Volcengine, Qiniu, UCloud, Cloudflare, Bunny і Fastly.",
+      "permission_reasons": {
+        "cert.deploy": "Отримувати сертифікат і закритий ключ, коли Nginx UI розгортає сертифікат на CDN-майданчик.",
+        "network": "Викликати API вибраного постачальника CDN і встановлювати сертифікат на налаштовані прискорені домени."
+      }
+    },
+    "ja_JP": {
+      "name": "CDN 証明書デプロイ",
+      "description": "証明書デプロイ用の CDN 同期機能です。Aliyun、Tencent Cloud、Huawei Cloud、Baidu AI Cloud、Volcengine、Qiniu、UCloud、Cloudflare、Bunny、Fastly に対応しています。",
+      "permission_reasons": {
+        "cert.deploy": "Nginx UI が証明書を CDN のデプロイ先にデプロイする際、証明書と秘密鍵を受け取るために必要です。",
+        "network": "選択した CDN プロバイダーの API を呼び出し、設定済みの高速化ドメインに証明書を設定するために必要です。"
+      }
+    },
+    "pt_PT": {
+      "name": "Implementação de certificados CDN",
+      "description": "Sincronização de CDN para a implementação de certificados, com suporte a Aliyun, Tencent Cloud, Huawei Cloud, Baidu AI Cloud, Volcengine, Qiniu, UCloud, Cloudflare, Bunny e Fastly.",
+      "permission_reasons": {
+        "cert.deploy": "Receber o certificado e a chave privada quando o Nginx UI implementa um certificado num destino CDN.",
+        "network": "Chamar a API do fornecedor de CDN selecionado e instalar o certificado nos domínios acelerados configurados."
+      }
+    },
+    "it_IT": {
+      "name": "Distribuzione certificati CDN",
+      "description": "Sincronizzazione CDN per la distribuzione dei certificati, con supporto per Aliyun, Tencent Cloud, Huawei Cloud, Baidu AI Cloud, Volcengine, Qiniu, UCloud, Cloudflare, Bunny e Fastly.",
+      "permission_reasons": {
+        "cert.deploy": "Ricevere il certificato e la chiave privata quando Nginx UI distribuisce un certificato su una destinazione CDN.",
+        "network": "Chiamare l'API del provider CDN selezionato e impostare il certificato sui domini accelerati configurati."
       }
     }
   },
@@ -50,7 +154,7 @@
   ],
   "permission_reasons": {
     "cert.deploy": "To receive the certificate and private key when Nginx UI deploys a certificate to a CDN target.",
-    "network": "To call the selected CDN provider API and set the certificate on the configured accelerated domains."
+    "network": "To call the selected CDN provider's API and set the certificate on the configured accelerated domains."
   },
   "deploy": {
     "targets": [
@@ -63,7 +167,7 @@
               "key": "access_key_id",
               "type": "text",
               "display_name": "AccessKey ID",
-              "help_text": "阿里云 AccessKey ID，建议使用只授予 CDN 证书权限的 RAM 子账号。",
+              "help_text": "Aliyun AccessKey ID. A RAM sub-account scoped to CDN certificate permissions is recommended.",
               "required": true,
               "secret": true
             },
@@ -71,22 +175,22 @@
               "key": "access_key_secret",
               "type": "text",
               "display_name": "AccessKey Secret",
-              "help_text": "AccessKey ID 对应的 Secret，由 Nginx UI 加密存储并在界面遮罩。",
+              "help_text": "Secret paired with the AccessKey ID. Stored encrypted by Nginx UI and masked in the interface.",
               "required": true,
               "secret": true
             },
             {
               "key": "cdn_domain",
               "type": "textarea",
-              "display_name": "CDN 加速域名",
-              "help_text": "每行一个；也支持英文/中文逗号、分号、顿号、空格分隔；1–100 个；每个域名都必须被证书 SAN 覆盖；不能是 IP 字面量。",
+              "display_name": "CDN domains",
+              "help_text": "One entry per line, or separated by commas, semicolons, ideographic commas, or spaces; 1-100 entries. Enter exact hostnames covered by the certificate SANs, or a single-level wildcard such as *.example.com; Aliyun expands wildcards from the account's CDN domains before deployment. Only Aliyun supports this wildcard form. A wildcard must be the entire first label; no other wildcard positions and no IP addresses are allowed.",
               "required": true
             },
             {
               "key": "cert_region",
               "type": "text",
-              "display_name": "证书区域",
-              "help_text": "留空默认 cn-hangzhou；国际站填 ap-southeast-1。",
+              "display_name": "Certificate region",
+              "help_text": "Leave empty for cn-hangzhou; use ap-southeast-1 for the international site.",
               "required": false
             }
           ]
@@ -101,7 +205,7 @@
               "key": "secret_id",
               "type": "text",
               "display_name": "SecretId",
-              "help_text": "腾讯云 API 密钥 SecretId，建议使用只授予 CDN 配置权限的子账号。",
+              "help_text": "Tencent Cloud API SecretId. A sub-account scoped to CDN configuration permissions is recommended.",
               "required": true,
               "secret": true
             },
@@ -109,15 +213,15 @@
               "key": "secret_key",
               "type": "text",
               "display_name": "SecretKey",
-              "help_text": "SecretId 对应的 SecretKey，由 Nginx UI 加密存储并在界面遮罩。",
+              "help_text": "SecretKey paired with the SecretId. Stored encrypted by Nginx UI and masked in the interface.",
               "required": true,
               "secret": true
             },
             {
               "key": "cdn_domain",
               "type": "textarea",
-              "display_name": "CDN 加速域名",
-              "help_text": "每行一个；也支持英文/中文逗号、分号、顿号、空格分隔；1–100 个；每个域名都必须被证书 SAN 覆盖；不能是 IP 字面量。",
+              "display_name": "CDN domains",
+              "help_text": "One entry per line, or separated by commas, semicolons, ideographic commas, or spaces; 1-100 entries. Only bare hostnames covered by the certificate SANs are accepted; wildcards and IP addresses are not supported.",
               "required": true
             }
           ]
@@ -132,7 +236,7 @@
               "key": "access_key_id",
               "type": "text",
               "display_name": "AccessKey ID",
-              "help_text": "华为云 API 密钥 AccessKey ID，建议使用只授予 CDN 配置权限的子账号。",
+              "help_text": "Huawei Cloud AccessKey ID. A sub-account scoped to CDN configuration permissions is recommended.",
               "required": true,
               "secret": true
             },
@@ -140,22 +244,22 @@
               "key": "access_key_secret",
               "type": "text",
               "display_name": "AccessKey Secret",
-              "help_text": "AccessKey ID 对应的 Secret，由 Nginx UI 加密存储并在界面遮罩。",
+              "help_text": "Secret paired with the AccessKey ID. Stored encrypted by Nginx UI and masked in the interface.",
               "required": true,
               "secret": true
             },
             {
               "key": "enterprise_project_id",
               "type": "text",
-              "display_name": "企业项目 ID",
-              "help_text": "可选；填写后请求会带上 enterprise_project_id 查询参数。",
+              "display_name": "Enterprise Project ID",
+              "help_text": "Optional. When set, requests include the enterprise_project_id query parameter.",
               "required": false
             },
             {
               "key": "cdn_domain",
               "type": "textarea",
-              "display_name": "CDN 加速域名",
-              "help_text": "每行一个；也支持英文/中文逗号、分号、顿号、空格分隔；1–100 个；每个域名都必须被证书 SAN 覆盖；不能是 IP 字面量。",
+              "display_name": "CDN domains",
+              "help_text": "One entry per line, or separated by commas, semicolons, ideographic commas, or spaces; 1-100 entries. Only bare hostnames covered by the certificate SANs are accepted; wildcards and IP addresses are not supported.",
               "required": true
             }
           ]
@@ -170,7 +274,7 @@
               "key": "access_key_id",
               "type": "text",
               "display_name": "AccessKey ID",
-              "help_text": "百度智能云 AccessKey ID，建议使用只授予 CDN 证书权限的子账号。",
+              "help_text": "Baidu AI Cloud AccessKey ID. A sub-account scoped to CDN certificate permissions is recommended.",
               "required": true,
               "secret": true
             },
@@ -178,15 +282,15 @@
               "key": "secret_access_key",
               "type": "text",
               "display_name": "Secret Access Key",
-              "help_text": "AccessKey ID 对应的 Secret Access Key，由 Nginx UI 加密存储并在界面遮罩。",
+              "help_text": "Secret Access Key paired with the AccessKey ID. Stored encrypted by Nginx UI and masked in the interface.",
               "required": true,
               "secret": true
             },
             {
               "key": "cdn_domain",
               "type": "textarea",
-              "display_name": "CDN 加速域名",
-              "help_text": "每行一个；也支持英文/中文逗号、分号、顿号、空格分隔；1–100 个；每个域名都必须被证书 SAN 覆盖；不能是 IP 字面量。",
+              "display_name": "CDN domains",
+              "help_text": "One entry per line, or separated by commas, semicolons, ideographic commas, or spaces; 1-100 entries. Only bare hostnames covered by the certificate SANs are accepted; wildcards and IP addresses are not supported.",
               "required": true
             }
           ]
@@ -201,7 +305,7 @@
               "key": "access_key_id",
               "type": "text",
               "display_name": "AccessKey ID",
-              "help_text": "火山引擎 AccessKey ID，建议使用只授予 CDN 证书权限的子账号。",
+              "help_text": "Volcengine AccessKey ID. A sub-account scoped to CDN certificate permissions is recommended.",
               "required": true,
               "secret": true
             },
@@ -209,15 +313,15 @@
               "key": "secret_access_key",
               "type": "text",
               "display_name": "Secret Access Key",
-              "help_text": "AccessKey ID 对应的 Secret Access Key，由 Nginx UI 加密存储并在界面遮罩。",
+              "help_text": "Secret Access Key paired with the AccessKey ID. Stored encrypted by Nginx UI and masked in the interface.",
               "required": true,
               "secret": true
             },
             {
               "key": "cdn_domain",
               "type": "textarea",
-              "display_name": "CDN 加速域名",
-              "help_text": "每行一个；也支持英文/中文逗号、分号、顿号、空格分隔；1–100 个；每个域名都必须被证书 SAN 覆盖；不能是 IP 字面量。",
+              "display_name": "CDN domains",
+              "help_text": "One entry per line, or separated by commas, semicolons, ideographic commas, or spaces; 1-100 entries. Only bare hostnames covered by the certificate SANs are accepted; wildcards and IP addresses are not supported.",
               "required": true
             }
           ]
@@ -232,7 +336,7 @@
               "key": "access_key",
               "type": "text",
               "display_name": "Access Key",
-              "help_text": "七牛云 Access Key，建议使用只授予证书和域名权限的子账号。",
+              "help_text": "Qiniu Access Key. A sub-account scoped to certificate and domain permissions is recommended.",
               "required": true,
               "secret": true
             },
@@ -240,15 +344,15 @@
               "key": "secret_key",
               "type": "text",
               "display_name": "Secret Key",
-              "help_text": "Access Key 对应的 Secret Key，由 Nginx UI 加密存储并在界面遮罩。",
+              "help_text": "Secret Key paired with the Access Key. Stored encrypted by Nginx UI and masked in the interface.",
               "required": true,
               "secret": true
             },
             {
               "key": "cdn_domain",
               "type": "textarea",
-              "display_name": "CDN 加速域名",
-              "help_text": "每行一个；也支持英文/中文逗号、分号、顿号、空格分隔；1–100 个；每个域名都必须被证书 SAN 覆盖；不能是 IP 字面量。",
+              "display_name": "CDN domains",
+              "help_text": "One entry per line, or separated by commas, semicolons, ideographic commas, or spaces; 1-100 entries. Only bare hostnames covered by the certificate SANs are accepted; wildcards and IP addresses are not supported.",
               "required": true
             }
           ]
@@ -263,7 +367,7 @@
               "key": "public_key",
               "type": "text",
               "display_name": "Public Key",
-              "help_text": "UCloud API 公钥（AccessKey ID），建议使用只授予 CDN 配置权限的子账号。",
+              "help_text": "UCloud API public key (AccessKey ID). A sub-account scoped to CDN configuration permissions is recommended.",
               "required": true,
               "secret": true
             },
@@ -271,22 +375,22 @@
               "key": "private_key",
               "type": "text",
               "display_name": "Private Key",
-              "help_text": "Public Key 对应的私钥（AccessKey Secret），由 Nginx UI 加密存储并在界面遮罩。",
+              "help_text": "Private key paired with the public key (AccessKey Secret). Stored encrypted by Nginx UI and masked in the interface.",
               "required": true,
               "secret": true
             },
             {
               "key": "project_id",
               "type": "text",
-              "display_name": "项目 ID",
-              "help_text": "可选；子账号需要填写，留空表示默认项目。",
+              "display_name": "Project ID",
+              "help_text": "Optional. Required for sub-account keys; leave empty to use the default project.",
               "required": false
             },
             {
               "key": "cdn_domain",
               "type": "textarea",
-              "display_name": "CDN 加速域名",
-              "help_text": "每行一个；也支持英文/中文逗号、分号、顿号、空格分隔；1–100 个；每个域名都必须被证书 SAN 覆盖；不能是 IP 字面量。",
+              "display_name": "CDN domains",
+              "help_text": "One entry per line, or separated by commas, semicolons, ideographic commas, or spaces; 1-100 entries. Only bare hostnames covered by the certificate SANs are accepted; wildcards and IP addresses are not supported.",
               "required": true
             }
           ]
@@ -301,7 +405,7 @@
               "key": "api_token",
               "type": "text",
               "display_name": "API Token",
-              "help_text": "Cloudflare API Token，建议只授予 Zone.Custom Certificates 编辑权限。",
+              "help_text": "Cloudflare API token. Grant only Zone.Custom Certificates edit permission.",
               "required": true,
               "secret": true
             },
@@ -309,14 +413,14 @@
               "key": "zone_id",
               "type": "text",
               "display_name": "Zone ID",
-              "help_text": "域名的 Zone ID，可在 Cloudflare 控制台概览页找到；Zone 自定义证书需要 Business 或 Enterprise 套餐。",
+              "help_text": "Zone ID of the domain, found on the Cloudflare dashboard overview page. Zone custom certificates require the Business or Enterprise plan.",
               "required": true
             },
             {
               "key": "cdn_domain",
               "type": "textarea",
-              "display_name": "CDN 加速域名",
-              "help_text": "每行一个；也支持英文/中文逗号、分号、顿号、空格分隔；1–100 个；每个域名都必须被证书 SAN 覆盖；不能是 IP 字面量。",
+              "display_name": "CDN domains",
+              "help_text": "One entry per line, or separated by commas, semicolons, ideographic commas, or spaces; 1-100 entries. Only bare hostnames covered by the certificate SANs are accepted; wildcards and IP addresses are not supported.",
               "required": true
             }
           ]
@@ -331,7 +435,7 @@
               "key": "api_key",
               "type": "text",
               "display_name": "API Key",
-              "help_text": "Bunny CDN 账户的 API Key，建议只授予对应 Pull Zone 的修改权限。",
+              "help_text": "API key for the Bunny CDN account that owns the Pull Zone.",
               "required": true,
               "secret": true
             },
@@ -339,14 +443,14 @@
               "key": "pull_zone_id",
               "type": "text",
               "display_name": "Pull Zone ID",
-              "help_text": "数字格式的 Pull Zone ID，可在 Bunny CDN 控制台的 Pull Zone 页面找到。",
+              "help_text": "Numeric Pull Zone ID shown on the Pull Zone page of the Bunny CDN dashboard.",
               "required": true
             },
             {
               "key": "cdn_domain",
               "type": "textarea",
-              "display_name": "CDN 加速域名",
-              "help_text": "每行一个；也支持英文/中文逗号、分号、顿号、空格分隔；1–100 个；每个域名都必须被证书 SAN 覆盖；不能是 IP 字面量。",
+              "display_name": "CDN domains",
+              "help_text": "One entry per line, or separated by commas, semicolons, ideographic commas, or spaces; 1-100 entries. Only bare hostnames covered by the certificate SANs are accepted; wildcards and IP addresses are not supported.",
               "required": true
             }
           ]
@@ -361,7 +465,7 @@
               "key": "api_token",
               "type": "text",
               "display_name": "API Token",
-              "help_text": "Fastly API Token，需要 TLS 管理权限。",
+              "help_text": "Fastly API token with TLS management permissions.",
               "required": true,
               "secret": true
             },
@@ -369,14 +473,14 @@
               "key": "tls_configuration_id",
               "type": "text",
               "display_name": "TLS Configuration ID",
-              "help_text": "留空使用 Fastly 默认 TLS 配置。",
+              "help_text": "Optional. Leave empty to use the default Fastly TLS configuration.",
               "required": false
             },
             {
               "key": "cdn_domain",
               "type": "textarea",
-              "display_name": "CDN 加速域名",
-              "help_text": "每行一个；也支持英文/中文逗号、分号、顿号、空格分隔；1–100 个；每个域名都必须被证书 SAN 覆盖；不能是 IP 字面量。",
+              "display_name": "CDN domains",
+              "help_text": "One entry per line, or separated by commas, semicolons, ideographic commas, or spaces; 1-100 entries. Only bare hostnames covered by the certificate SANs are accepted; wildcards and IP addresses are not supported.",
               "required": true
             }
           ]
