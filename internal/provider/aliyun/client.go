@@ -15,22 +15,30 @@ import (
 	"net/http"
 	"net/url"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/limuhua/aliyun-cdn-cert/internal/provider"
+	"github.com/limuhua/aliyun-cdn-cert/internal/target"
 )
 
 const (
 	aliyunAPIVersion       = "2018-05-10"
 	aliyunAPITimeout       = 30 * time.Second
 	aliyunMaxResponseBytes = 4 << 20
-	aliyunUserAgent        = "nginx-ui-cdn-cert/2.1.0"
+	aliyunUserAgent        = "nginx-ui-cdn-cert/2.1.1"
 	aliyunTimestampLayout  = "2006-01-02T15:04:05Z"
 	aliyunConnectTimeout   = 10 * time.Second
 	aliyunIdleConnTimeout  = 90 * time.Second
 	aliyunIdleConnsPerHost = 2
 	aliyunTotalIdleConns   = 4
+
+	aliyunUserDomainsPageSize = 500
+
+	// aliyunUserDomainsMaxPagesDefault caps DescribeUserDomains pagination so
+	// a misbehaving endpoint cannot loop forever.
+	aliyunUserDomainsMaxPagesDefault = 1000
 )
 
 // aliyunClient is a minimal RPC client for the two Aliyun CDN actions the
@@ -42,6 +50,10 @@ type aliyunClient struct {
 	accessKeySecret string
 	certRegion      string
 	doer            provider.HTTPDoer
+	// maxPages is the pagination cap; tests shrink it through the field, so
+	// they do not mutate shared state. Production clients use the 1000-page
+	// default.
+	maxPages int
 }
 
 func newAliyunClient(accessKeyID, accessKeySecret, certRegion string, doer provider.HTTPDoer) *aliyunClient {
@@ -51,6 +63,7 @@ func newAliyunClient(accessKeyID, accessKeySecret, certRegion string, doer provi
 		accessKeySecret: accessKeySecret,
 		certRegion:      certRegion,
 		doer:            doer,
+		maxPages:        aliyunUserDomainsMaxPagesDefault,
 	}
 }
 
@@ -88,8 +101,14 @@ func (e *aliyunAPIError) Error() string {
 }
 
 var (
-	errAliyunUnreadable       = errors.New("Aliyun CDN returned an unreadable response")
-	errAliyunResponseTooLarge = errors.New("Aliyun CDN response exceeded the size limit")
+	errAliyunUnreadable           = errors.New("Aliyun CDN returned an unreadable response")
+	errAliyunResponseTooLarge     = errors.New("Aliyun CDN response exceeded the size limit")
+	errAliyunPaginationLimit      = errors.New("Aliyun CDN domain list exceeded the pagination limit")
+	errAliyunPageNumberMismatch   = errors.New("Aliyun CDN domain list returned an unexpected page number")
+	errAliyunPaginationRepeat     = errors.New("Aliyun CDN domain list returned a page without new domains")
+	errAliyunPaginationIncomplete = errors.New("Aliyun CDN domain list ended before the reported total count")
+	errAliyunTotalCountInvalid    = errors.New("Aliyun CDN domain list reported an inconsistent total count")
+	errAliyunInvalidDomainName    = errors.New("Aliyun CDN domain list contained an invalid domain name")
 )
 
 func (c *aliyunClient) setCdnDomainSSLCertificate(ctx context.Context, domain, chain, privateKey string) (string, error) {
@@ -147,6 +166,128 @@ func (c *aliyunClient) describeCdnDomainDetail(ctx context.Context, domain strin
 		}
 	}
 	return detail, nil
+}
+
+// userDomains is the collected result of DescribeUserDomains. The domain
+// names are used only for matching; they are never logged or returned to the
+// user. The list is normalized and de-duplicated once here so callers never
+// have to normalize the whole account again for each wildcard entry.
+type userDomains struct {
+	requestID string
+	domains   []string
+}
+
+// describeUserDomains lists every CDN domain of the account. It requests
+// desensitized entries without a name filter so wildcard expansion sees the
+// whole account. Each page is checked for consistency: the page number must
+// match the request and the reported total count must be sane. A short but
+// non-empty page is still valid and pagination continues with the next page;
+// the call fails only when an empty page arrives before TotalCount, when a
+// page adds no new domains before TotalCount is reached, or when the page cap
+// is reached with domains still missing. Pagination stops at TotalCount or
+// the hard page cap that keeps a misbehaving endpoint from looping forever.
+//
+// CheckDomainShow is sent explicitly as false. It lists only normal-status
+// (deployable) domains. Passing true would also bring in domains whose status
+// is checking, check_failed or configure_failed; those must be fixed in the
+// console before a certificate deploy can reach them.
+func (c *aliyunClient) describeUserDomains(ctx context.Context) (userDomains, error) {
+	var list userDomains
+	seen := make(map[string]struct{})
+	for page := 1; page <= c.maxPages; page++ {
+		if err := ctx.Err(); err != nil {
+			return userDomains{}, err
+		}
+
+		raw, err := c.call(ctx, "DescribeUserDomains", map[string]string{
+			"PageNumber":      strconv.Itoa(page),
+			"PageSize":        strconv.Itoa(aliyunUserDomainsPageSize),
+			"CheckDomainShow": "false",
+		})
+		if err != nil {
+			return userDomains{}, err
+		}
+		if len(bytes.TrimSpace(raw)) == 0 {
+			return userDomains{}, errAliyunUnreadable
+		}
+
+		var body struct {
+			RequestID  string `json:"RequestId"`
+			PageNumber int    `json:"PageNumber"`
+			TotalCount int    `json:"TotalCount"`
+			Domains    *struct {
+				PageData []struct {
+					DomainName string `json:"DomainName"`
+				} `json:"PageData"`
+			} `json:"Domains"`
+		}
+		if err := json.Unmarshal(raw, &body); err != nil {
+			return userDomains{}, errAliyunUnreadable
+		}
+		// A zero PageNumber is tolerated because some responses omit it, but
+		// a non-zero value that names another page means the endpoint is not
+		// serving the requested page and the list cannot be trusted.
+		if body.PageNumber != 0 && body.PageNumber != page {
+			return userDomains{}, errAliyunPageNumberMismatch
+		}
+		if list.requestID == "" {
+			list.requestID = provider.SafeRequestID(body.RequestID)
+		}
+
+		// TotalCount is the reported size of the account list. A negative
+		// value is inconsistent on any page, so it never means an empty
+		// account.
+		if body.TotalCount < 0 {
+			return userDomains{}, errAliyunTotalCountInvalid
+		}
+		if body.Domains == nil {
+			// An account with zero domains may omit the Domains object.
+			if page == 1 && body.TotalCount == 0 {
+				return list, nil
+			}
+			return userDomains{}, errAliyunUnreadable
+		}
+		pageData := body.Domains.PageData
+		if len(pageData) == 0 {
+			if page == 1 && body.TotalCount == 0 {
+				return list, nil
+			}
+			return userDomains{}, errAliyunPaginationIncomplete
+		}
+		if body.TotalCount == 0 {
+			return userDomains{}, errAliyunTotalCountInvalid
+		}
+
+		newDomains := 0
+		for _, item := range pageData {
+			domain := target.NormalizeDomain(item.DomainName)
+			if _, ok := seen[domain]; ok {
+				continue
+			}
+			// The remote name is validated with the same strict hostname
+			// rules as the config field. A wildcard, IP literal, non-ASCII
+			// or malformed name is never echoed and never matched.
+			if err := target.ValidateHostname(domain); err != nil {
+				return userDomains{}, errAliyunInvalidDomainName
+			}
+			seen[domain] = struct{}{}
+			list.domains = append(list.domains, domain)
+			newDomains++
+		}
+		if newDomains == 0 {
+			// A non-empty page that adds nothing means the endpoint is
+			// repeating the same page; fail instead of looping or
+			// returning a list shorter than TotalCount.
+			if len(list.domains) >= body.TotalCount {
+				return list, nil
+			}
+			return userDomains{}, errAliyunPaginationRepeat
+		}
+		if len(list.domains) >= body.TotalCount {
+			return list, nil
+		}
+	}
+	return userDomains{}, errAliyunPaginationLimit
 }
 
 func (c *aliyunClient) call(ctx context.Context, action string, actionParams map[string]string) ([]byte, error) {

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -188,6 +189,416 @@ func TestAliyunClientDoesNotCallTwiceOnError(t *testing.T) {
 	}
 	if len(fake.Calls) != 1 {
 		t.Fatalf("API calls = %d, want 1: the client must not retry", len(fake.Calls))
+	}
+}
+
+func userDomainsResponse(requestID string, total int, names ...string) *http.Response {
+	return userDomainsPageResponse(requestID, 0, total, names...)
+}
+
+func userDomainsPageResponse(requestID string, pageNumber, total int, names ...string) *http.Response {
+	pageData := make([]map[string]any, 0, len(names))
+	for _, name := range names {
+		pageData = append(pageData, map[string]any{"DomainName": name})
+	}
+	return providertest.JSONResponse(http.StatusOK, map[string]any{
+		"RequestId":  requestID,
+		"PageNumber": pageNumber,
+		"TotalCount": total,
+		"Domains":    map[string]any{"PageData": pageData},
+	})
+}
+
+func TestAliyunClientDescribeUserDomainsPaginates(t *testing.T) {
+	fake := &providertest.FakeCDN{Responses: []*http.Response{
+		userDomainsPageResponse("request-page-1", 1, 3, "a.example.com", "b.example.com"),
+		userDomainsPageResponse("request-page-2", 2, 3, "c.example.com"),
+	}}
+	client := newAliyunClient("testid", "testsecret", regionDefault, fake)
+
+	list, err := client.describeUserDomains(context.Background())
+	if err != nil {
+		t.Fatalf("describeUserDomains returned %v", err)
+	}
+	if len(fake.Calls) != 2 {
+		t.Fatalf("API calls = %d, want 2", len(fake.Calls))
+	}
+	if len(list.domains) != 3 || list.domains[0] != "a.example.com" ||
+		list.domains[1] != "b.example.com" || list.domains[2] != "c.example.com" {
+		t.Fatalf("collected domains were not the concatenated page data")
+	}
+	if list.requestID != "request-page-1" {
+		t.Fatalf("request id was not retained")
+	}
+	for i, call := range fake.Calls {
+		if call.Action != "DescribeUserDomains" {
+			t.Fatalf("call %d action = %q", i+1, call.Action)
+		}
+		if call.Method != http.MethodPost || call.URL.RawQuery != "" || call.URL.Path != "/" {
+			t.Fatalf("call %d was not a POST to the root path", i+1)
+		}
+		if got := call.Form.Get("PageNumber"); got != strconv.Itoa(i+1) {
+			t.Fatalf("call %d PageNumber = %q", i+1, got)
+		}
+		if got := call.Form.Get("PageSize"); got != strconv.Itoa(aliyunUserDomainsPageSize) {
+			t.Fatalf("call %d PageSize = %q, want %d", i+1, got, aliyunUserDomainsPageSize)
+		}
+		if values, ok := call.Form["CheckDomainShow"]; !ok || len(values) != 1 || values[0] != "false" {
+			t.Fatalf("call %d CheckDomainShow = %v, want an explicit false", i+1, values)
+		}
+		if got := call.Form.Get("Version"); got != aliyunAPIVersion {
+			t.Fatalf("call %d Version = %q", i+1, got)
+		}
+		if got := call.Form.Get("Format"); got != "JSON" {
+			t.Fatalf("call %d Format = %q", i+1, got)
+		}
+		if _, ok := call.Form["DomainName"]; ok {
+			t.Fatalf("call %d filtered by DomainName instead of listing the whole account", i+1)
+		}
+		if _, ok := call.Form["DomainSearchType"]; ok {
+			t.Fatalf("call %d filtered by DomainSearchType instead of listing the whole account", i+1)
+		}
+	}
+}
+
+func TestAliyunClientDescribeUserDomainsStopsAtTotalCount(t *testing.T) {
+	fake := &providertest.FakeCDN{Responses: []*http.Response{
+		userDomainsResponse("request-total", 2, "a.example.com", "b.example.com"),
+		userDomainsResponse("request-extra", 2, "c.example.com"),
+	}}
+	client := newAliyunClient("testid", "testsecret", regionDefault, fake)
+
+	list, err := client.describeUserDomains(context.Background())
+	if err != nil {
+		t.Fatalf("describeUserDomains returned %v", err)
+	}
+	if len(fake.Calls) != 1 {
+		t.Fatalf("API calls = %d, want 1 after TotalCount was reached", len(fake.Calls))
+	}
+	if len(list.domains) != 2 {
+		t.Fatalf("collected %d domains, want 2", len(list.domains))
+	}
+}
+
+func TestAliyunClientDescribeUserDomainsRejectsEmptyPageBeforeTotalCount(t *testing.T) {
+	fake := &providertest.FakeCDN{Responses: []*http.Response{
+		userDomainsResponse("request-empty", 10),
+	}}
+	client := newAliyunClient("testid", "testsecret", regionDefault, fake)
+
+	_, err := client.describeUserDomains(context.Background())
+	if !errors.Is(err, errAliyunPaginationIncomplete) {
+		t.Fatalf("error = %v, want the incomplete-list error", err)
+	}
+	if len(fake.Calls) != 1 {
+		t.Fatalf("API calls = %d, want 1", len(fake.Calls))
+	}
+}
+
+func TestAliyunClientDescribeUserDomainsEmptyAccountSucceeds(t *testing.T) {
+	cases := []struct {
+		name     string
+		response *http.Response
+	}{
+		{name: "empty page data", response: userDomainsResponse("request-empty", 0)},
+		{name: "missing domains object", response: providertest.JSONResponse(http.StatusOK, map[string]any{
+			"RequestId":  "request-empty",
+			"TotalCount": 0,
+		})},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			fake := &providertest.FakeCDN{Responses: []*http.Response{tc.response}}
+			client := newAliyunClient("testid", "testsecret", regionDefault, fake)
+
+			list, err := client.describeUserDomains(context.Background())
+			if err != nil {
+				t.Fatalf("describeUserDomains returned %v for an empty account", err)
+			}
+			if len(fake.Calls) != 1 {
+				t.Fatalf("API calls = %d, want 1", len(fake.Calls))
+			}
+			if len(list.domains) != 0 {
+				t.Fatalf("empty account produced domains")
+			}
+			if list.requestID != "request-empty" {
+				t.Fatalf("request id was not retained")
+			}
+		})
+	}
+}
+
+func TestAliyunClientDescribeUserDomainsRejectsDuplicatePage(t *testing.T) {
+	fake := &providertest.FakeCDN{Responses: []*http.Response{
+		userDomainsPageResponse("request-page-1", 1, 3, "a.example.com", "b.example.com"),
+		userDomainsPageResponse("request-page-2", 2, 3, "a.example.com", "b.example.com"),
+	}}
+	client := newAliyunClient("testid", "testsecret", regionDefault, fake)
+
+	_, err := client.describeUserDomains(context.Background())
+	if !errors.Is(err, errAliyunPaginationRepeat) {
+		t.Fatalf("error = %v, want the repeated-page error", err)
+	}
+	if len(fake.Calls) != 2 {
+		t.Fatalf("API calls = %d, want 2", len(fake.Calls))
+	}
+}
+
+func TestAliyunClientDescribeUserDomainsRejectsPageNumberMismatch(t *testing.T) {
+	fake := &providertest.FakeCDN{Responses: []*http.Response{
+		userDomainsPageResponse("request-page", 2, 3, "a.example.com", "b.example.com"),
+	}}
+	client := newAliyunClient("testid", "testsecret", regionDefault, fake)
+
+	_, err := client.describeUserDomains(context.Background())
+	if !errors.Is(err, errAliyunPageNumberMismatch) {
+		t.Fatalf("error = %v, want the page-number mismatch error", err)
+	}
+	if len(fake.Calls) != 1 {
+		t.Fatalf("API calls = %d, want 1", len(fake.Calls))
+	}
+}
+
+func TestAliyunClientDescribeUserDomainsRejectsInconsistentTotalCount(t *testing.T) {
+	cases := []struct {
+		name     string
+		response *http.Response
+		wantErr  error
+	}{
+		{
+			name:     "page data with zero total",
+			response: userDomainsResponse("request-page", 0, "a.example.com"),
+			wantErr:  errAliyunTotalCountInvalid,
+		},
+		{
+			name: "missing domains with positive total",
+			response: providertest.JSONResponse(http.StatusOK, map[string]any{
+				"RequestId":  "request-page",
+				"TotalCount": 1,
+			}),
+			wantErr: errAliyunUnreadable,
+		},
+		{
+			name:     "empty page data with negative total",
+			response: userDomainsResponse("request-page", -1),
+			wantErr:  errAliyunTotalCountInvalid,
+		},
+		{
+			name: "missing domains with negative total",
+			response: providertest.JSONResponse(http.StatusOK, map[string]any{
+				"RequestId":  "request-page",
+				"TotalCount": -1,
+			}),
+			wantErr: errAliyunTotalCountInvalid,
+		},
+		{
+			name:     "page data with negative total",
+			response: userDomainsResponse("request-page", -1, "a.example.com"),
+			wantErr:  errAliyunTotalCountInvalid,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			fake := &providertest.FakeCDN{Responses: []*http.Response{tc.response}}
+			client := newAliyunClient("testid", "testsecret", regionDefault, fake)
+
+			_, err := client.describeUserDomains(context.Background())
+			if !errors.Is(err, tc.wantErr) {
+				t.Fatalf("error = %v, want %v", err, tc.wantErr)
+			}
+		})
+	}
+}
+
+func TestAliyunClientDescribeUserDomainsNormalizesAndDeduplicates(t *testing.T) {
+	fake := &providertest.FakeCDN{Responses: []*http.Response{
+		userDomainsResponse("request-page", 1, "A.Example.COM.", "a.example.com.", "a.EXAMPLE.com", "a.example.com.."),
+	}}
+	client := newAliyunClient("testid", "testsecret", regionDefault, fake)
+
+	list, err := client.describeUserDomains(context.Background())
+	if err != nil {
+		t.Fatalf("describeUserDomains returned %v", err)
+	}
+	if len(list.domains) != 1 || list.domains[0] != "a.example.com" {
+		t.Fatalf("domains were not normalized and de-duplicated")
+	}
+}
+
+func TestAliyunClientDescribeUserDomainsRejectsInvalidRemoteDomains(t *testing.T) {
+	overlong := strings.Repeat("a", 260) + ".example.com"
+	cases := []struct {
+		name   string
+		domain string
+	}{
+		{name: "wildcard", domain: "*.example.com"},
+		{name: "bare wildcard", domain: "*"},
+		{name: "ipv4", domain: "203.0.113.10"},
+		{name: "ipv6", domain: "2001:db8::1"},
+		{name: "unicode", domain: "cdn.例子.com"},
+		{name: "overlong", domain: overlong},
+		{name: "embedded wildcard", domain: "a*b.example.com"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			fake := &providertest.FakeCDN{Responses: []*http.Response{
+				userDomainsResponse("request-page", 1, tc.domain),
+			}}
+			client := newAliyunClient("testid", "testsecret", regionDefault, fake)
+
+			_, err := client.describeUserDomains(context.Background())
+			if !errors.Is(err, errAliyunInvalidDomainName) {
+				t.Fatalf("error = %v, want the invalid-domain error", err)
+			}
+			if strings.Contains(err.Error(), tc.domain) {
+				t.Fatalf("error echoed the invalid remote domain")
+			}
+		})
+	}
+}
+
+func TestAliyunClientDescribeUserDomainsPaginationLimitUsesClientCap(t *testing.T) {
+	fake := &providertest.FakeCDN{Responses: []*http.Response{
+		userDomainsPageResponse("request-page-1", 1, 5, "a.example.com", "b.example.com"),
+		userDomainsPageResponse("request-page-2", 2, 5, "c.example.com", "d.example.com"),
+	}}
+	client := newAliyunClient("testid", "testsecret", regionDefault, fake)
+	client.maxPages = 2
+
+	_, err := client.describeUserDomains(context.Background())
+	if !errors.Is(err, errAliyunPaginationLimit) {
+		t.Fatalf("error = %v, want the pagination-limit error", err)
+	}
+	if len(fake.Calls) != 2 {
+		t.Fatalf("API calls = %d, want the 2-page test cap", len(fake.Calls))
+	}
+}
+
+func TestAliyunClientDefaultPaginationCapStaysProductionValue(t *testing.T) {
+	fake := &providertest.FakeCDN{}
+	client := newAliyunClient("testid", "testsecret", regionDefault, fake)
+	if client.maxPages != aliyunUserDomainsMaxPagesDefault {
+		t.Fatalf("default maxPages = %d, want %d", client.maxPages, aliyunUserDomainsMaxPagesDefault)
+	}
+}
+
+func TestAliyunClientDescribeUserDomainsCancelsMidPagination(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	fake := &providertest.FakeCDN{Responses: []*http.Response{
+		userDomainsPageResponse("request-page-1", 1, 3, "a.example.com", "b.example.com"),
+		userDomainsPageResponse("request-page-2", 2, 3, "c.example.com"),
+		userDomainsResponse("request-page-3", 3, "d.example.com"),
+	}}
+	fake.Hook = func(call int) {
+		if call == 1 {
+			cancel()
+		}
+	}
+	client := newAliyunClient("testid", "testsecret", regionDefault, fake)
+
+	_, err := client.describeUserDomains(ctx)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("error = %v, want context.Canceled", err)
+	}
+	if len(fake.Calls) != 1 {
+		t.Fatalf("API calls = %d, want 1: pagination must stop after cancellation", len(fake.Calls))
+	}
+}
+
+func TestAliyunClientDescribeUserDomainsRejectsEmptyOrMalformedResponses(t *testing.T) {
+	cases := []struct {
+		name     string
+		response *http.Response
+	}{
+		{name: "empty body", response: providertest.EmptyResponse(http.StatusOK)},
+		{name: "missing domains object", response: providertest.JSONResponse(http.StatusOK, map[string]any{
+			"RequestId":  "request-empty",
+			"TotalCount": 1,
+		})},
+		{name: "malformed json", response: &http.Response{
+			StatusCode: http.StatusOK,
+			Status:     "200 OK",
+			Header:     http.Header{"Content-Type": []string{"application/json"}},
+			Body:       io.NopCloser(strings.NewReader("not-json")),
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			fake := &providertest.FakeCDN{Responses: []*http.Response{tc.response}}
+			client := newAliyunClient("testid", "testsecret", regionDefault, fake)
+
+			_, err := client.describeUserDomains(context.Background())
+			if !errors.Is(err, errAliyunUnreadable) {
+				t.Fatalf("error = %v, want the unreadable-response error", err)
+			}
+		})
+	}
+}
+
+func TestAliyunClientDescribeUserDomainsParsesErrorEnvelopeWithoutRetainingMessage(t *testing.T) {
+	const remoteMessage = "the remote message with a.example.com must not be retained"
+	fake := &providertest.FakeCDN{Responses: []*http.Response{
+		errorResponse(http.StatusForbidden, "Forbidden", remoteMessage, "request-error"),
+	}}
+	client := newAliyunClient("testid", "testsecret", regionDefault, fake)
+
+	_, err := client.describeUserDomains(context.Background())
+	var apiErr *aliyunAPIError
+	if !errors.As(err, &apiErr) {
+		t.Fatalf("error = %T, want *aliyunAPIError", err)
+	}
+	if apiErr.Code != "Forbidden" || apiErr.HTTPStatus != http.StatusForbidden {
+		t.Fatalf("API error = %+v", apiErr)
+	}
+	if strings.Contains(err.Error(), remoteMessage) || strings.Contains(err.Error(), "a.example.com") {
+		t.Fatalf("API error text retained the remote message")
+	}
+}
+
+func TestAliyunClientDescribeUserDomainsCapsResponseAndDoesNotRetry(t *testing.T) {
+	t.Run("response too large", func(t *testing.T) {
+		body := strings.Repeat("x", aliyunMaxResponseBytes+1)
+		fake := &providertest.FakeCDN{Responses: []*http.Response{{
+			StatusCode: http.StatusOK,
+			Status:     "200 OK",
+			Header:     http.Header{"Content-Type": []string{"application/json"}},
+			Body:       io.NopCloser(strings.NewReader(body)),
+		}}}
+		client := newAliyunClient("testid", "testsecret", regionDefault, fake)
+
+		_, err := client.describeUserDomains(context.Background())
+		if !errors.Is(err, errAliyunResponseTooLarge) {
+			t.Fatalf("error = %v, want the size-limit error", err)
+		}
+	})
+
+	t.Run("transport error", func(t *testing.T) {
+		fake := &providertest.FakeCDN{ErrAt: map[int]error{1: errors.New("transport failed")}}
+		client := newAliyunClient("testid", "testsecret", regionDefault, fake)
+
+		if _, err := client.describeUserDomains(context.Background()); err == nil {
+			t.Fatalf("describeUserDomains returned no error")
+		}
+		if len(fake.Calls) != 1 {
+			t.Fatalf("API calls = %d, want 1: the client must not retry", len(fake.Calls))
+		}
+	})
+}
+
+func TestAliyunClientDescribeUserDomainsHonorsCanceledContext(t *testing.T) {
+	fake := &providertest.FakeCDN{}
+	client := newAliyunClient("test-id", "test-secret", regionDefault, fake)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	if _, err := client.describeUserDomains(ctx); err == nil {
+		t.Fatalf("describeUserDomains returned no error for a canceled context")
+	}
+	if len(fake.Calls) != 0 {
+		t.Fatalf("the fake transport received %d requests for a canceled context", len(fake.Calls))
 	}
 }
 

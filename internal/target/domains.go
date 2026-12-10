@@ -26,8 +26,22 @@ const (
 // ParseDomains splits a target's line breaks, English/Chinese commas,
 // semicolons, ideographic commas, spaces and tabs. Domains are normalized,
 // de-duplicated in first-seen order, and validated as a 1-100 entry hostname
-// list. Errors name the entry and total but never echo the value.
+// list. Errors name the entry and total but never echo the value. Wildcards
+// are rejected because not every target can expand them.
 func ParseDomains(raw string) ([]string, error) {
+	return parseDomains(raw, false)
+}
+
+// ParseDomainsAllowWildcards behaves like ParseDomains but additionally
+// accepts "*.base" entries. Only the whole first label may be "*", and the
+// base must pass the plain bare-hostname rules with at least two labels. The
+// wildcard is syntactic only; a provider must expand it to real hostnames
+// before deploying.
+func ParseDomainsAllowWildcards(raw string) ([]string, error) {
+	return parseDomains(raw, true)
+}
+
+func parseDomains(raw string, allowWildcards bool) ([]string, error) {
 	parts := strings.FieldsFunc(raw, func(r rune) bool {
 		switch r {
 		case '\n', '\r', ',', ';', ' ', '\t', '，', '；', '、':
@@ -58,12 +72,41 @@ func ParseDomains(raw string) ([]string, error) {
 			fmt.Sprintf("at most %d CDN domains are allowed", MaxCDNDomains))
 	}
 	for i, domain := range domains {
-		if err := validateCDNDomain(domain); err != nil {
+		var err error
+		if allowWildcards {
+			err = validateCDNDomainAllowWildcards(domain)
+		} else {
+			err = validateCDNDomain(domain)
+		}
+		if err != nil {
 			return nil, sdk.InvalidConfig(FieldCDNDomain,
 				fmt.Sprintf("CDN domain entry %d of %d: %s", i+1, len(domains), err.Error()))
 		}
 	}
 	return domains, nil
+}
+
+// validateCDNDomainAllowWildcards accepts exactly "*.base" wildcards and
+// delegates everything else to the strict hostname validator. Error text
+// distinguishes a malformed wildcard from an unsupported plain wildcard.
+func validateCDNDomainAllowWildcards(domain string) error {
+	if !strings.Contains(domain, "*") {
+		return validateCDNDomain(domain)
+	}
+	if len(domain) > 253 {
+		return errors.New("CDN domain is longer than 253 characters")
+	}
+	if !strings.HasPrefix(domain, "*.") {
+		return errors.New("wildcard CDN domain must start with \"*.\"; the wildcard must be the entire first label")
+	}
+	base := domain[2:]
+	if base == "" || strings.Contains(base, "*") {
+		return errors.New("wildcard CDN domain must have exactly one wildcard, written as *.example.com")
+	}
+	if err := validateCDNDomain(base); err != nil {
+		return fmt.Errorf("wildcard CDN domain base is invalid: %s", err.Error())
+	}
+	return nil
 }
 
 // NormalizeDomain lowercases a hostname and removes trailing dots.
@@ -73,6 +116,15 @@ func NormalizeDomain(value string) string {
 		domain = strings.TrimSuffix(domain, ".")
 	}
 	return domain
+}
+
+// ValidateHostname validates one bare hostname with the same strict rules as
+// the CDN domain form field, but it never accepts a wildcard. Callers that
+// validate remote domain lists must normalize the value first (NormalizeDomain)
+// and must not expose the returned error text, which is intended for local
+// diagnostics only.
+func ValidateHostname(hostname string) error {
+	return validateCDNDomain(hostname)
 }
 
 func validateCDNDomain(domain string) error {

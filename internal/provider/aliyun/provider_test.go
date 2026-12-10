@@ -4,9 +4,10 @@ import (
 	"bytes"
 	"context"
 	"errors"
-
+	"fmt"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	sdk "github.com/nginxui/plugin-sdk-go"
@@ -165,11 +166,11 @@ func TestParseConfigRejectsBadFields(t *testing.T) {
 			field: target.FieldCDNDomain,
 		},
 		{
-			name: "wildcard domain",
+			name: "malformed wildcard domain",
 			values: map[string]string{
 				target.FieldAccessKeyID:     "LTAI-test-id",
 				target.FieldAccessKeySecret: "test-secret",
-				target.FieldCDNDomain:       "*.example.com",
+				target.FieldCDNDomain:       "*.*.example.com",
 			},
 			field: target.FieldCDNDomain,
 		},
@@ -228,6 +229,26 @@ func TestParseConfigRejectsBadFields(t *testing.T) {
 	}
 }
 
+func TestParseConfigAcceptsWildcards(t *testing.T) {
+	cfg, err := parseConfig(map[string]string{
+		target.FieldAccessKeyID:     "LTAI-test-id",
+		target.FieldAccessKeySecret: "test-secret",
+		target.FieldCDNDomain:       "*.Example.COM., cdn.example.com, *.cdn.example.com.",
+	})
+	if err != nil {
+		t.Fatalf("parseConfig returned %v", err)
+	}
+	want := []string{"*.example.com", "cdn.example.com", "*.cdn.example.com"}
+	if len(cfg.CDNDomains) != len(want) {
+		t.Fatalf("got %d domains, want %d", len(cfg.CDNDomains), len(want))
+	}
+	for i := range want {
+		if cfg.CDNDomains[i] != want[i] {
+			t.Fatalf("wildcard entry differs at index %d", i)
+		}
+	}
+}
+
 func TestEndpointForRegion(t *testing.T) {
 	if got := endpointForRegion(regionDefault); got != endpointDomestic {
 		t.Fatalf("endpoint for %q = %q", regionDefault, got)
@@ -276,6 +297,589 @@ func TestAliyunDryRunOnlyCallsDescribe(t *testing.T) {
 	}
 	if strings.Contains(result.RequestID, cert.CertPEM) || strings.Contains(result.SSLStatus, values[target.FieldCDNDomain]) {
 		t.Fatalf("result contains secret material")
+	}
+}
+
+func TestAliyunExpandConfigWithoutWildcardDoesNotListDomains(t *testing.T) {
+	values := aliyunValues()
+	values[target.FieldCDNDomain] = "a.example.com,b.example.com"
+	fake := &providertest.FakeCDN{}
+	p := withFake(fake)
+	cfg := mustConfig(t, values)
+
+	expanded, err := p.ExpandConfig(context.Background(), cfg)
+	if err != nil {
+		t.Fatalf("ExpandConfig returned %v", err)
+	}
+	if len(fake.Calls) != 0 {
+		t.Fatalf("ExpandConfig made %d API calls for a config without wildcards", len(fake.Calls))
+	}
+	got, ok := expanded.(aliyunConfig)
+	if !ok {
+		t.Fatalf("expanded config type = %T, want aliyunConfig", expanded)
+	}
+	if got.CertRegion != cfg.CertRegion || got.AccessKeyID != cfg.AccessKeyID || got.AccessKeySecret != cfg.AccessKeySecret {
+		t.Fatalf("expanded config did not preserve the original fields")
+	}
+	if len(got.CDNDomains) != 2 || got.CDNDomains[0] != "a.example.com" || got.CDNDomains[1] != "b.example.com" {
+		t.Fatalf("expanded config changed the exact domain entries")
+	}
+}
+
+func TestAliyunExpandConfigReplacesWildcardsWithSortedMatches(t *testing.T) {
+	values := aliyunValues()
+	values[target.FieldCDNDomain] = "*.wild.example.com, cdn.example.com, other.example.com"
+	fake := &providertest.FakeCDN{Responses: []*http.Response{
+		userDomainsResponse("request-list", 6,
+			"B.wild.example.com", "A.wild.example.com", "a.deep.wild.example.com",
+			"wild.example.com", "cdn.example.com", "extra.other.com"),
+	}}
+	p := withFake(fake)
+	cfg := mustConfig(t, values)
+
+	expanded, err := p.ExpandConfig(context.Background(), cfg)
+	if err != nil {
+		t.Fatalf("ExpandConfig returned %v", err)
+	}
+	if len(fake.Calls) != 1 || fake.Calls[0].Action != "DescribeUserDomains" {
+		t.Fatalf("ExpandConfig did not make exactly one list call")
+	}
+	got := expanded.(aliyunConfig)
+	want := []string{"a.wild.example.com", "b.wild.example.com", "cdn.example.com", "other.example.com"}
+	if len(got.CDNDomains) != len(want) {
+		t.Fatalf("expanded %d domains, want %d", len(got.CDNDomains), len(want))
+	}
+	for i := range want {
+		if got.CDNDomains[i] != want[i] {
+			t.Fatalf("expanded domain order differs at index %d", i)
+		}
+	}
+}
+
+func TestAliyunExpandConfigDeduplicatesAcrossEntriesInFirstSeenOrder(t *testing.T) {
+	values := aliyunValues()
+	values[target.FieldCDNDomain] = "*.wild.example.com, B.wild.example.com"
+	fake := &providertest.FakeCDN{Responses: []*http.Response{
+		userDomainsResponse("request-list", 2, "b.wild.example.com", "a.wild.example.com"),
+	}}
+	p := withFake(fake)
+	cfg := mustConfig(t, values)
+
+	expanded, err := p.ExpandConfig(context.Background(), cfg)
+	if err != nil {
+		t.Fatalf("ExpandConfig returned %v", err)
+	}
+	got := expanded.(aliyunConfig)
+	want := []string{"a.wild.example.com", "b.wild.example.com"}
+	if len(got.CDNDomains) != len(want) {
+		t.Fatalf("expanded %d domains, want %d", len(got.CDNDomains), len(want))
+	}
+	for i := range want {
+		if got.CDNDomains[i] != want[i] {
+			t.Fatalf("expanded domain order differs at index %d", i)
+		}
+	}
+}
+
+func TestAliyunExpandConfigZeroMatchIsInvalidConfig(t *testing.T) {
+	values := aliyunValues()
+	values[target.FieldCDNDomain] = "*.nomatch.example.com"
+	fake := &providertest.FakeCDN{Responses: []*http.Response{
+		userDomainsResponse("request-list", 1, "a.other.example.com"),
+	}}
+	p := withFake(fake)
+	cfg := mustConfig(t, values)
+
+	_, err := p.ExpandConfig(context.Background(), cfg)
+	providertest.AssertInvalidConfigError(t, err, target.FieldCDNDomain)
+	if !strings.Contains(err.Error(), "wildcard entry 1 of 1") {
+		t.Fatalf("zero-match error does not identify the wildcard entry: %v", err)
+	}
+	if !strings.Contains(err.Error(), "only normal-status CDN domains participate in matching") {
+		t.Fatalf("zero-match error does not explain which domains participate: %v", err)
+	}
+	if !strings.Contains(err.Error(), "console") {
+		t.Fatalf("zero-match error does not tell the user to fix domains in the console: %v", err)
+	}
+	if strings.Contains(err.Error(), "nomatch") || strings.Contains(err.Error(), "other.example.com") ||
+		strings.Contains(err.Error(), values[target.FieldAccessKeyID]) ||
+		strings.Contains(err.Error(), values[target.FieldAccessKeySecret]) {
+		t.Fatalf("zero-match error leaked a domain or credential")
+	}
+}
+
+func TestAliyunExpandConfigEnforcesExpandedLimit(t *testing.T) {
+	values := aliyunValues()
+	values[target.FieldCDNDomain] = "*.many.example.com"
+	names := make([]string, target.MaxCDNDomains+5)
+	for i := range names {
+		names[i] = fmt.Sprintf("d%d.many.example.com", i)
+	}
+	fake := &providertest.FakeCDN{Responses: []*http.Response{
+		userDomainsResponse("request-list", len(names), names...),
+	}}
+	p := withFake(fake)
+	cfg := mustConfig(t, values)
+
+	_, err := p.ExpandConfig(context.Background(), cfg)
+	providertest.AssertInvalidConfigError(t, err, target.FieldCDNDomain)
+	if !strings.Contains(err.Error(), fmt.Sprintf("at most %d", target.MaxCDNDomains)) {
+		t.Fatalf("expanded-limit error does not state the limit: %v", err)
+	}
+	// The message reports the actual number of matches, not the first value
+	// that crossed the limit.
+	if !strings.Contains(err.Error(), fmt.Sprintf("produced %d CDN domains", len(names))) {
+		t.Fatalf("expanded-limit error does not report the actual match count: %v", err)
+	}
+	if strings.Contains(err.Error(), "many.example.com") || strings.Contains(err.Error(), values[target.FieldAccessKeyID]) {
+		t.Fatalf("expanded-limit error leaked a domain or credential")
+	}
+}
+
+func TestAliyunExpandConfigCountsExactEntriesTowardLimit(t *testing.T) {
+	values := aliyunValues()
+	exact := make([]string, target.MaxCDNDomains-1)
+	for i := range exact {
+		exact[i] = fmt.Sprintf("exact%d.example.com", i)
+	}
+	values[target.FieldCDNDomain] = strings.Join(exact, ",") + ", *.many.example.com"
+	names := make([]string, 2)
+	for i := range names {
+		names[i] = fmt.Sprintf("d%d.many.example.com", i)
+	}
+	fake := &providertest.FakeCDN{Responses: []*http.Response{
+		userDomainsResponse("request-list", len(names), names...),
+	}}
+	p := withFake(fake)
+	cfg := mustConfig(t, values)
+
+	_, err := p.ExpandConfig(context.Background(), cfg)
+	providertest.AssertInvalidConfigError(t, err, target.FieldCDNDomain)
+	if !strings.Contains(err.Error(), fmt.Sprintf("produced %d CDN domains", target.MaxCDNDomains+1)) {
+		t.Fatalf("expanded-limit error does not count exact entries: %v", err)
+	}
+}
+
+func TestAliyunExpandConfigMixesWildcardsAndExactEntries(t *testing.T) {
+	values := aliyunValues()
+	values[target.FieldCDNDomain] = "*.a.example.com, exact.example.com, *.b.example.com"
+	fake := &providertest.FakeCDN{Responses: []*http.Response{
+		userDomainsResponse("request-list", 4,
+			"b1.b.example.com", "EXACT.example.com.", "a2.a.example.com", "a1.a.example.com"),
+	}}
+	p := withFake(fake)
+	cfg := mustConfig(t, values)
+
+	expanded, err := p.ExpandConfig(context.Background(), cfg)
+	if err != nil {
+		t.Fatalf("ExpandConfig returned %v", err)
+	}
+	got := expanded.(aliyunConfig)
+	want := []string{"a1.a.example.com", "a2.a.example.com", "exact.example.com", "b1.b.example.com"}
+	if len(got.CDNDomains) != len(want) {
+		t.Fatalf("expanded %d domains, want %d", len(got.CDNDomains), len(want))
+	}
+	for i := range want {
+		if got.CDNDomains[i] != want[i] {
+			t.Fatalf("expanded domain order differs at index %d", i)
+		}
+	}
+}
+
+func TestAliyunExpandConfigRejectsInvalidRemoteDomains(t *testing.T) {
+	values := aliyunValues()
+	values[target.FieldCDNDomain] = "*.example.com"
+	for _, remote := range []string{"*.evil.example.com", "203.0.113.10", "cdn.例子.example.com"} {
+		t.Run(remote, func(t *testing.T) {
+			fake := &providertest.FakeCDN{Responses: []*http.Response{
+				userDomainsResponse("request-list", 1, remote),
+			}}
+			p := withFake(fake)
+			cfg := mustConfig(t, values)
+
+			_, err := p.ExpandConfig(context.Background(), cfg)
+			rpcErr := providertest.AssertRPCErrorCode(t, err, protocol.CodeInternalError)
+			if !strings.Contains(rpcErr.Message, "invalid domain name") {
+				t.Fatalf("unexpected invalid-remote-domain message")
+			}
+			providertest.AssertNoSecrets(t, rpcErr.Message,
+				remote, "evil", "例子", values[target.FieldAccessKeyID], values[target.FieldAccessKeySecret],
+			)
+		})
+	}
+}
+
+func TestAliyunExpandConfigMapsListSentinelsToClearInternalErrors(t *testing.T) {
+	cases := []struct {
+		name    string
+		err     error
+		message string
+		reason  string
+	}{
+		{name: "pagination limit", err: errAliyunPaginationLimit, message: "pagination limit", reason: "pagination_limit"},
+		{name: "page number mismatch", err: errAliyunPageNumberMismatch, message: "unexpected page number", reason: "page_number_mismatch"},
+		{name: "repeated page", err: errAliyunPaginationRepeat, message: "repeated page", reason: "pagination_repeat"},
+		{name: "incomplete list", err: errAliyunPaginationIncomplete, message: "ended before all domains", reason: "pagination_incomplete"},
+		{name: "inconsistent total", err: errAliyunTotalCountInvalid, message: "inconsistent total count", reason: "total_count_invalid"},
+		{name: "invalid remote domain", err: errAliyunInvalidDomainName, message: "invalid domain name", reason: "invalid_domain_name"},
+		{name: "response too large", err: errAliyunResponseTooLarge, message: "size limit", reason: "response_too_large"},
+		{name: "unreadable response", err: errAliyunUnreadable, message: "unreadable", reason: "unreadable_response"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var buffer bytes.Buffer
+			previous := sdk.Logger
+			sdk.Logger = sdk.NewLogger(&buffer)
+			defer func() {
+				sdk.Logger = previous
+			}()
+
+			mapped := describeUserDomainsFailure(tc.err)
+			rpcErr := providertest.AssertRPCErrorCode(t, mapped, protocol.CodeInternalError)
+			if !strings.Contains(rpcErr.Message, tc.message) {
+				t.Fatalf("message does not describe the failure: %s", rpcErr.Message)
+			}
+			providertest.AssertNoSecrets(t, rpcErr.Message,
+				"LTAI-test-id", "cdn.example.com", "a.example.com",
+			)
+			logText := buffer.String()
+			if strings.Contains(logText, "code= status=0") {
+				t.Fatalf("log line has a misleading empty code and status: %s", logText)
+			}
+			if !strings.Contains(logText, "reason="+tc.reason) {
+				t.Fatalf("log line does not carry a clear sentinel reason: %s", logText)
+			}
+		})
+	}
+}
+
+func TestAliyunExpandConfigListPermissionFailureMapsToAccessKey(t *testing.T) {
+	values := aliyunValues()
+	values[target.FieldCDNDomain] = "*.example.com"
+	fake := &providertest.FakeCDN{Responses: []*http.Response{
+		errorResponse(http.StatusForbidden, "NoPermission",
+			"not authorized for a.example.com with "+values[target.FieldAccessKeySecret], "request-error"),
+	}}
+	p := withFake(fake)
+	cfg := mustConfig(t, values)
+
+	_, err := p.ExpandConfig(context.Background(), cfg)
+	providertest.AssertInvalidConfigError(t, err, target.FieldAccessKeyID)
+	if !strings.Contains(err.Error(), "cdn:DescribeUserDomains") {
+		t.Fatalf("permission error does not mention the list permission: %v", err)
+	}
+	if !strings.Contains(err.Error(), "certificates. Expanding wildcard CDN domains") {
+		t.Fatalf("permission error sentences were concatenated without a period: %v", err)
+	}
+	providertest.AssertNoSecrets(t, err.Error(),
+		values[target.FieldAccessKeyID], values[target.FieldAccessKeySecret],
+		"example.com", "a.example.com", "not authorized",
+	)
+}
+
+func TestAliyunExpandConfigListServerErrorIsInternal(t *testing.T) {
+	values := aliyunValues()
+	values[target.FieldCDNDomain] = "*.example.com"
+	fake := &providertest.FakeCDN{Responses: []*http.Response{
+		errorResponse(http.StatusInternalServerError, "InternalError", "upstream failed for a.example.com", "request-error"),
+	}}
+	p := withFake(fake)
+	cfg := mustConfig(t, values)
+
+	_, err := p.ExpandConfig(context.Background(), cfg)
+	rpcErr := providertest.AssertRPCErrorCode(t, err, protocol.CodeInternalError)
+	providertest.AssertNoSecrets(t, rpcErr.Message,
+		values[target.FieldAccessKeyID], values[target.FieldAccessKeySecret], "a.example.com", "upstream failed",
+	)
+}
+
+func TestAliyunExpandConfigHonorsCanceledContext(t *testing.T) {
+	values := aliyunValues()
+	values[target.FieldCDNDomain] = "*.example.com"
+	fake := &providertest.FakeCDN{}
+	p := withFake(fake)
+	cfg := mustConfig(t, values)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	_, err := p.ExpandConfig(ctx, cfg)
+	if !errors.Is(err, provider.ErrDeployCanceled) {
+		t.Fatalf("error = %v, want ErrDeployCanceled", err)
+	}
+	if len(fake.Calls) != 0 {
+		t.Fatalf("ExpandConfig contacted the API with a canceled context")
+	}
+}
+
+func TestAliyunExpandConfigThenPushUsesExpandedDomains(t *testing.T) {
+	cert := providertest.MakeCertificate(t, []string{"a.example.com", "b.example.com"})
+	values := aliyunValues()
+	values[target.FieldCDNDomain] = "*.example.com"
+	fake := &providertest.FakeCDN{Responses: []*http.Response{
+		userDomainsResponse("request-list", 2, "a.example.com", "b.example.com"),
+		setResponse("request-first"),
+		errorResponse(http.StatusNotFound, "InvalidDomain.NotFound",
+			"The specified domain b.example.com does not exist.", "request-error"),
+	}}
+	p := withFake(fake)
+	cfg := mustConfig(t, values)
+
+	expanded, err := p.ExpandConfig(context.Background(), cfg)
+	if err != nil {
+		t.Fatalf("ExpandConfig returned %v", err)
+	}
+	got := expanded.(aliyunConfig)
+	if len(got.CDNDomains) != 2 || got.CDNDomains[0] != "a.example.com" || got.CDNDomains[1] != "b.example.com" {
+		t.Fatalf("expanded domains are not the sorted matches")
+	}
+
+	_, err = p.Push(context.Background(), expanded, cert.DeployCertificate())
+	var failure *provider.DomainFailure
+	if !errors.As(err, &failure) {
+		t.Fatalf("expected a domain failure from the second expanded domain")
+	}
+	if failure.Entry != 2 {
+		t.Fatalf("entry = %d, want 2", failure.Entry)
+	}
+	if len(fake.Calls) != 3 {
+		t.Fatalf("API calls = %d, want one list and two set calls", len(fake.Calls))
+	}
+	if fake.Calls[1].Action != "SetCdnDomainSSLCertificate" || fake.Calls[1].Form.Get("DomainName") != "a.example.com" {
+		t.Fatalf("first push did not use the first expanded domain")
+	}
+	if fake.Calls[2].Action != "SetCdnDomainSSLCertificate" || fake.Calls[2].Form.Get("DomainName") != "b.example.com" {
+		t.Fatalf("second push did not use the second expanded domain")
+	}
+	if strings.Contains(failure.Err.Error(), "b.example.com") || strings.Contains(failure.Err.Error(), "The specified domain") {
+		t.Fatalf("failure error leaked the domain or remote text")
+	}
+}
+
+func TestAliyunPushExpandedDomainFailureNamesWildcardEntry(t *testing.T) {
+	cert := providertest.MakeCertificate(t, []string{"exact.example.com", "a.wild.example.com", "b.wild.example.com"})
+	values := aliyunValues()
+	values[target.FieldCDNDomain] = "exact.example.com, *.wild.example.com, other.example.com"
+	fake := &providertest.FakeCDN{Responses: []*http.Response{
+		userDomainsResponse("request-list", 2, "a.wild.example.com", "b.wild.example.com"),
+		setResponse("request-exact"),
+		setResponse("request-a"),
+		errorResponse(http.StatusNotFound, "InvalidDomain.NotFound",
+			"The specified domain b.wild.example.com does not exist.", "request-error"),
+	}}
+	p := withFake(fake)
+	cfg := mustConfig(t, values)
+
+	expanded, err := p.ExpandConfig(context.Background(), cfg)
+	if err != nil {
+		t.Fatalf("ExpandConfig returned %v", err)
+	}
+
+	_, err = p.Push(context.Background(), expanded, cert.DeployCertificate())
+	var failure *provider.DomainFailure
+	if !errors.As(err, &failure) {
+		t.Fatalf("expected a domain failure from the third expanded domain")
+	}
+	if failure.Entry != 3 {
+		t.Fatalf("entry = %d, want 3", failure.Entry)
+	}
+	if !failure.Expanded {
+		t.Fatalf("domain failure does not report that the list was expanded")
+	}
+	message := failure.Err.Error()
+	if !strings.Contains(message, "expanded from wildcard entry 2 of 3") {
+		t.Fatalf("failure does not name the source wildcard entry: %s", message)
+	}
+	if strings.Contains(message, "b.wild.example.com") || strings.Contains(message, "a.wild.example.com") ||
+		strings.Contains(message, "does not exist") {
+		t.Fatalf("failure leaked the domain or the remote message")
+	}
+	if len(fake.Calls) != 4 {
+		t.Fatalf("API calls = %d, want one list and three set calls", len(fake.Calls))
+	}
+}
+
+func TestAliyunPushExpandedExactDomainFailureNamesConfigEntry(t *testing.T) {
+	cert := providertest.MakeCertificate(t, []string{"a.wild.example.com", "b.wild.example.com", "exact.example.com"})
+	values := aliyunValues()
+	values[target.FieldCDNDomain] = "*.wild.example.com, exact.example.com"
+	fake := &providertest.FakeCDN{Responses: []*http.Response{
+		userDomainsResponse("request-list", 2, "a.wild.example.com", "b.wild.example.com"),
+		setResponse("request-a"),
+		setResponse("request-b"),
+		errorResponse(http.StatusNotFound, "InvalidDomain.NotFound",
+			"The specified domain exact.example.com does not exist.", "request-error"),
+	}}
+	p := withFake(fake)
+	cfg := mustConfig(t, values)
+
+	expanded, err := p.ExpandConfig(context.Background(), cfg)
+	if err != nil {
+		t.Fatalf("ExpandConfig returned %v", err)
+	}
+
+	// Wildcard expansion shifts the exact entry to position 3 of the expanded
+	// list, but the failure must still name config entry 2 of 2 and must not
+	// repeat the wildcard origin.
+	_, err = p.Push(context.Background(), expanded, cert.DeployCertificate())
+	var failure *provider.DomainFailure
+	if !errors.As(err, &failure) {
+		t.Fatalf("expected a domain failure from the exact entry")
+	}
+	if failure.Entry != 3 {
+		t.Fatalf("entry = %d, want 3", failure.Entry)
+	}
+	if !failure.Expanded {
+		t.Fatalf("domain failure does not report that the list was expanded")
+	}
+	message := failure.Err.Error()
+	if !strings.Contains(message, "config entry 2 of 2") {
+		t.Fatalf("failure does not name the source config entry: %s", message)
+	}
+	if strings.Contains(message, "wildcard entry") {
+		t.Fatalf("failure repeated a wildcard source for an exact entry: %s", message)
+	}
+	if strings.Contains(message, "exact.example.com") || strings.Contains(message, "does not exist") {
+		t.Fatalf("failure leaked the domain or the remote message")
+	}
+	if len(fake.Calls) != 4 {
+		t.Fatalf("API calls = %d, want one list and three set calls", len(fake.Calls))
+	}
+}
+
+func TestAliyunPushWildcardOriginOnlyAnnotatesDomainErrors(t *testing.T) {
+	cert := providertest.MakeCertificate(t, []string{"a.example.com", "b.example.com"})
+	values := aliyunValues()
+	values[target.FieldCDNDomain] = "*.example.com"
+
+	cases := []struct {
+		name      string
+		response  *http.Response
+		wantField string
+		internal  bool
+	}{
+		{
+			name: "credential error",
+			response: errorResponse(http.StatusNotFound, "InvalidAccessKeyId.NotFound",
+				"The specified AccessKey ID does not exist.", "request-error"),
+			wantField: target.FieldAccessKeyID,
+		},
+		{
+			name: "internal error",
+			response: errorResponse(http.StatusInternalServerError, "InternalError",
+				"upstream failed for b.example.com", "request-error"),
+			internal: true,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			fake := &providertest.FakeCDN{Responses: []*http.Response{
+				userDomainsResponse("request-list", 2, "a.example.com", "b.example.com"),
+				setResponse("request-a"),
+				tc.response,
+			}}
+			p := withFake(fake)
+			expanded, err := p.ExpandConfig(context.Background(), mustConfig(t, values))
+			if err != nil {
+				t.Fatalf("ExpandConfig returned %v", err)
+			}
+
+			_, err = p.Push(context.Background(), expanded, cert.DeployCertificate())
+			var failure *provider.DomainFailure
+			if !errors.As(err, &failure) {
+				t.Fatalf("expected a domain failure from the second expanded domain")
+			}
+			if failure.Entry != 2 || !failure.Expanded {
+				t.Fatalf("domain failure = entry %d, expanded %t", failure.Entry, failure.Expanded)
+			}
+			if tc.internal {
+				providertest.AssertRPCErrorCode(t, failure.Err, protocol.CodeInternalError)
+			} else {
+				providertest.AssertInvalidConfigError(t, failure.Err, tc.wantField)
+			}
+			message := failure.Err.Error()
+			if strings.Contains(message, "wildcard entry") || strings.Contains(message, "config entry") {
+				t.Fatalf("non-domain error was annotated with a config source: %s", message)
+			}
+			if strings.Contains(message, "b.example.com") || strings.Contains(message, "upstream failed") {
+				t.Fatalf("failure leaked the domain or the remote message")
+			}
+		})
+	}
+}
+
+// stepCancelContext reports context.Canceled after a fixed number of Err
+// calls. It lets a test stop ExpandConfig at a precise checkpoint, including
+// inside the wildcard matching loop.
+type stepCancelContext struct {
+	context.Context
+	remaining int32
+}
+
+func (c *stepCancelContext) Err() error {
+	if atomic.AddInt32(&c.remaining, -1) <= 0 {
+		return context.Canceled
+	}
+	return nil
+}
+
+func TestAliyunExpandConfigCancelsMidMatchLoop(t *testing.T) {
+	values := aliyunValues()
+	values[target.FieldCDNDomain] = "*.example.com"
+	names := make([]string, 1024)
+	for i := range names {
+		names[i] = fmt.Sprintf("d%d.example.com", i)
+	}
+	fake := &providertest.FakeCDN{Responses: []*http.Response{
+		userDomainsResponse("request-list", len(names), names...),
+	}}
+	p := withFake(fake)
+	cfg := mustConfig(t, values)
+
+	// ExpandConfig checks the context seven times before the matching loop
+	// reaches its second periodic check (j == 256): the pre-call guard, the
+	// pagination guard, the fake transport, the post-list guard, the entry
+	// guard, and the j == 0 guard. Canceling on the seventh check therefore
+	// lands inside the matching loop.
+	ctx := &stepCancelContext{Context: context.Background(), remaining: 7}
+
+	_, err := p.ExpandConfig(ctx, cfg)
+	if !errors.Is(err, provider.ErrDeployCanceled) {
+		t.Fatalf("error = %v, want ErrDeployCanceled", err)
+	}
+	if len(fake.Calls) != 1 {
+		t.Fatalf("API calls = %d, want one list call", len(fake.Calls))
+	}
+}
+
+func TestAliyunPushReusesExpansionClient(t *testing.T) {
+	cert := providertest.MakeCertificate(t, []string{"a.example.com"})
+	values := aliyunValues()
+	values[target.FieldCDNDomain] = "*.example.com"
+	created := 0
+	fake := &providertest.FakeCDN{Responses: []*http.Response{
+		userDomainsResponse("request-list", 1, "a.example.com"),
+		setResponse("request-set"),
+	}}
+	p := &aliyunProvider{newDoer: func() provider.HTTPDoer {
+		created++
+		return fake
+	}}
+	cfg := mustConfig(t, values)
+
+	expanded, err := p.ExpandConfig(context.Background(), cfg)
+	if err != nil {
+		t.Fatalf("ExpandConfig returned %v", err)
+	}
+	if _, err := p.Push(context.Background(), expanded, cert.DeployCertificate()); err != nil {
+		t.Fatalf("Push returned %v", err)
+	}
+	if created != 1 {
+		t.Fatalf("created %d HTTP clients, want a single reused client", created)
+	}
+	if len(fake.Calls) != 2 {
+		t.Fatalf("API calls = %d, want one list and one set call", len(fake.Calls))
 	}
 }
 
@@ -530,6 +1134,9 @@ func TestAliyunFirstDomainInvalidConfigAddsEntryOne(t *testing.T) {
 	if failure.Entry != 1 {
 		t.Fatalf("entry = %d, want 1", failure.Entry)
 	}
+	if failure.Expanded {
+		t.Fatalf("an exact-only config failure must not be marked expanded")
+	}
 	providertest.AssertInvalidConfigError(t, failure.Err, target.FieldCDNDomain)
 	if len(fake.Calls) != 1 {
 		t.Fatalf("API calls = %d, want 1", len(fake.Calls))
@@ -554,6 +1161,9 @@ func TestAliyunPushSecondDomainInvalidConfigAddsEntryIndex(t *testing.T) {
 	}
 	if failure.Entry != 2 {
 		t.Fatalf("entry = %d, want 2", failure.Entry)
+	}
+	if failure.Expanded {
+		t.Fatalf("an exact-only config failure must not be marked expanded")
 	}
 	providertest.AssertInvalidConfigError(t, failure.Err, target.FieldCDNDomain)
 	if strings.Contains(failure.Err.Error(), "b.example.com") || strings.Contains(failure.Err.Error(), "The specified domain") {
@@ -625,6 +1235,9 @@ func TestAliyunDryRunStopsAtFailingDomain(t *testing.T) {
 	}
 	if failure.Entry != 2 {
 		t.Fatalf("entry = %d, want 2", failure.Entry)
+	}
+	if failure.Expanded {
+		t.Fatalf("an exact-only config failure must not be marked expanded")
 	}
 	if len(fake.Calls) != 2 {
 		t.Fatalf("API calls = %d, want 2", len(fake.Calls))

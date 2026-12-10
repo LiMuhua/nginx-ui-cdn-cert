@@ -62,6 +62,23 @@ func (h *Handler) Push(ctx context.Context, req sdk.DeployRequest) (string, erro
 	if err != nil {
 		return "", err
 	}
+	if ctx.Err() != nil {
+		return "", sdk.Internal("deploy request was canceled before contacting " + p.Label())
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, deployTotalTimeout)
+	defer cancel()
+
+	if expander, ok := p.(provider.ConfigExpander); ok {
+		expanded, err := expander.ExpandConfig(ctx, cfg)
+		if err != nil {
+			return "", mapProviderError(p, ctx, err, cfg.Domains())
+		}
+		if expanded == nil {
+			return "", sdk.Internal("internal provider configuration mismatch")
+		}
+		cfg = expanded
+	}
 	domains := cfg.Domains()
 	if err := requireCDNDomains(domains); err != nil {
 		return "", err
@@ -70,12 +87,6 @@ func (h *Handler) Push(ctx context.Context, req sdk.DeployRequest) (string, erro
 	if err != nil {
 		return "", err
 	}
-	if ctx.Err() != nil {
-		return "", sdk.Internal("deploy request was canceled before contacting " + p.Label())
-	}
-
-	ctx, cancel := context.WithTimeout(ctx, deployTotalTimeout)
-	defer cancel()
 
 	sdk.Infof("deploy provider=%s domains=%d", p.Kind(), len(domains))
 
@@ -86,14 +97,7 @@ func (h *Handler) Push(ctx context.Context, req sdk.DeployRequest) (string, erro
 		result, err = p.Push(ctx, cfg, req.Certificate)
 	}
 	if err != nil {
-		if ctx.Err() != nil || errors.Is(err, provider.ErrDeployCanceled) {
-			return "", sdk.Internal("deploy request canceled or timed out while contacting " + p.Label())
-		}
-		var failure *provider.DomainFailure
-		if errors.As(err, &failure) {
-			err = withDomainEntry(failure.Err, failure.Entry, len(domains))
-		}
-		return "", err
+		return "", mapProviderError(p, ctx, err, domains)
 	}
 
 	if req.DryRun {
@@ -102,4 +106,18 @@ func (h *Handler) Push(ctx context.Context, req sdk.DeployRequest) (string, erro
 	}
 	sdk.Infof("deploy push succeeded provider=%s domains=%d request_id=%s", p.Kind(), len(domains), result.RequestID)
 	return successMessage(p.Label(), len(domains), leaf.NotAfter, result.RequestID), nil
+}
+
+// mapProviderError maps a cancellation or a per-domain failure from the
+// expansion or deploy stage with the same rules. The total count comes from
+// the domain list valid for that stage, never from remote or config text.
+func mapProviderError(p provider.Provider, ctx context.Context, err error, domains []string) error {
+	if ctx.Err() != nil || errors.Is(err, provider.ErrDeployCanceled) {
+		return sdk.Internal("deploy request canceled or timed out while contacting " + p.Label())
+	}
+	var failure *provider.DomainFailure
+	if errors.As(err, &failure) {
+		return withDomainEntry(failure.Err, failure.Entry, len(domains), failure.Expanded)
+	}
+	return err
 }

@@ -20,7 +20,7 @@ const (
 	// MaxResponseBytes bounds how much of a CDN API response is read.
 	MaxResponseBytes = 4 << 20
 	// UserAgent is the shared HTTP user agent for CDN API calls.
-	UserAgent = "nginx-ui-cdn-cert/2.1.0"
+	UserAgent = "nginx-ui-cdn-cert/2.1.1"
 
 	connectTimeout   = 10 * time.Second
 	idleConnTimeout  = 90 * time.Second
