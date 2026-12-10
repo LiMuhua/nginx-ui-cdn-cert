@@ -445,14 +445,14 @@ Package:
 bash scripts/pack.sh
 ```
 
-The script reads `id` and `version` from `plugin.json`, assembles `package/` with `plugin.json`, `README.md`, `README.en.md`, `LICENSE`, `keys/primary.pub`, `keys/README.md`, and `dist/` at the root, and produces:
+The script reads `id` and `version` from `plugin.json`, assembles `package/` with `plugin.json`, `README.md`, `README.en.md`, `LICENSE`, `keys/primary.pub`, `keys/README.md`, `webapp/icon.svg`, and `dist/` at the root, and produces:
 
 ```text
 release/io.github.limuhua.cdn-cert-2.1.1.tar.gz
 release/io.github.limuhua.cdn-cert-2.1.1.tar.gz.sha256
 ```
 
-The tar archive uses an explicit file list and contains no `./` prefixes, absolute paths, `..`, symlinks, or hard links. It includes only the public `keys/primary.pub` and `keys/README.md`, never private keys or backups. The unsigned package contains 15 entries.
+The tar archive uses an explicit file list and contains no `./` prefixes, absolute paths, `..`, symlinks, or hard links. It includes only the public `keys/primary.pub` and `keys/README.md`, never private keys or backups. The unsigned package contains 17 entries.
 
 Sign:
 
@@ -467,7 +467,7 @@ release/signed/io.github.limuhua.cdn-cert-2.1.1.tar.gz
 release/signed/io.github.limuhua.cdn-cert-2.1.1.tar.gz.sha256
 ```
 
-The signed package contains 20 entries: the unsigned payload plus the `keys/` directory entry, `plugin.signer`, `plugin.signer.minisig`, `plugin.sums`, and `plugin.sums.minisig`. `plugin.sums` lists every regular payload file plus `plugin.signer` and `plugin.signer.minisig`, so it grows from 10 to 12 lines. Private keys must be stored outside the repository and never committed or published; `keys/README.md` documents key certification, re-certification commands, and the `primary.pub` trust anchor. Set `NGINX_UI` to override the nginx-ui executable.
+The signed package contains 22 entries: the unsigned payload plus the `keys/` directory entry, `plugin.signer`, `plugin.signer.minisig`, `plugin.sums`, and `plugin.sums.minisig`. `plugin.sums` lists every regular payload file plus `plugin.signer` and `plugin.signer.minisig`, so it grows from 11 to 13 lines. Private keys must be stored outside the repository and never committed or published; `keys/README.md` documents key certification, re-certification commands, and the `primary.pub` trust anchor. Set `NGINX_UI` to override the nginx-ui executable.
 
 ## License
 

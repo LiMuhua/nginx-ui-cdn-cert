@@ -445,14 +445,14 @@ dist/darwin-arm64/cdn-cert
 bash scripts/pack.sh
 ```
 
-脚本从 `plugin.json` 读取 `id` 和 `version`，组装 `package/`（根目录为 `plugin.json`、`README.md`、`README.en.md`、`LICENSE`、`keys/primary.pub`、`keys/README.md` 和 `dist/`），生成：
+脚本从 `plugin.json` 读取 `id` 和 `version`，组装 `package/`（根目录为 `plugin.json`、`README.md`、`README.en.md`、`LICENSE`、`keys/primary.pub`、`keys/README.md`、`webapp/icon.svg` 和 `dist/`），生成：
 
 ```text
 release/io.github.limuhua.cdn-cert-2.1.1.tar.gz
 release/io.github.limuhua.cdn-cert-2.1.1.tar.gz.sha256
 ```
 
-tar 使用显式文件列表，不产生 `./` 前缀、绝对路径、`..`、符号链接或硬链接；只包含公开的 `keys/primary.pub` 与 `keys/README.md`，不含任何私钥或备份。未签名包共 15 个条目。
+tar 使用显式文件列表，不产生 `./` 前缀、绝对路径、`..`、符号链接或硬链接；只包含公开的 `keys/primary.pub` 与 `keys/README.md`，不含任何私钥或备份。未签名包共 17 个条目。
 
 签名：
 
@@ -467,7 +467,7 @@ release/signed/io.github.limuhua.cdn-cert-2.1.1.tar.gz
 release/signed/io.github.limuhua.cdn-cert-2.1.1.tar.gz.sha256
 ```
 
-签名包共 20 个条目：未签名载荷之外还有 `keys/` 目录条目，以及 `plugin.signer`、`plugin.signer.minisig`、`plugin.sums`、`plugin.sums.minisig`。`plugin.sums` 列出载荷中的所有普通文件，外加 `plugin.signer` 和 `plugin.signer.minisig`，因此会从 10 行变为 12 行。私钥必须保存在仓库外，绝不提交或发布；`keys/README.md` 记录了密钥认证、重认证命令和 `primary.pub` 信任锚。可用 `NGINX_UI` 指定 nginx-ui 可执行文件。
+签名包共 22 个条目：未签名载荷之外还有 `keys/` 目录条目，以及 `plugin.signer`、`plugin.signer.minisig`、`plugin.sums`、`plugin.sums.minisig`。`plugin.sums` 列出载荷中的所有普通文件，外加 `plugin.signer` 和 `plugin.signer.minisig`，因此会从 11 行变为 13 行。私钥必须保存在仓库外，绝不提交或发布；`keys/README.md` 记录了密钥认证、重认证命令和 `primary.pub` 信任锚。可用 `NGINX_UI` 指定 nginx-ui 可执行文件。
 
 ## 许可证
 
