@@ -5,7 +5,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
 cd "$ROOT"
 
 manifest="plugin.json"
-for file in "$manifest" README.md README.zh-CN.md LICENSE; do
+for file in "$manifest" README.md README.zh-CN.md LICENSE keys/primary.pub keys/README.md; do
 	if [ ! -f "$file" ]; then
 		echo "missing required file: $file" >&2
 		exit 1
@@ -34,10 +34,19 @@ rm -rf package
 mkdir -p package release
 cp "$manifest" README.md README.zh-CN.md LICENSE package/
 cp -R dist package/dist
+mkdir -p package/keys
+cp keys/primary.pub keys/README.md package/keys/
 chmod +x package/dist/*/aliyun-cdn-cert package/dist/windows-amd64/aliyun-cdn-cert.exe 2>/dev/null || true
 
 if find package -type l | grep -q .; then
 	echo "package contains a symlink" >&2
+	exit 1
+fi
+
+# Only the public trust anchor and its README ship; never private keys or backups.
+unexpected_key_file="$(find package/keys -type f ! -name primary.pub ! -name README.md -print)"
+if [ -n "$unexpected_key_file" ]; then
+	echo "package/keys contains an unexpected file: $unexpected_key_file" >&2
 	exit 1
 fi
 
@@ -55,14 +64,14 @@ if [ "${#tar_flags[@]}" -gt 0 ] && tar --help 2>/dev/null | grep -q -- '--mode='
 	# stream without the original file name or timestamp.
 	tmp_tar="$(mktemp)"
 	tar ${tar_flags[@]+"${tar_flags[@]}"} -cf "$tmp_tar" \
-		-C package plugin.json README.md README.zh-CN.md LICENSE
+		-C package plugin.json README.md README.zh-CN.md LICENSE keys/primary.pub keys/README.md
 	tar ${tar_flags[@]+"${tar_flags[@]}"} --mode='u+rwx,go+rx' -rf "$tmp_tar" \
 		-C package dist
 	gzip -n -9 -c "$tmp_tar" >"$out"
 	rm -f "$tmp_tar"
 else
 	tar ${tar_flags[@]+"${tar_flags[@]}"} -czf "$out" \
-		-C package plugin.json README.md README.zh-CN.md LICENSE dist
+		-C package plugin.json README.md README.zh-CN.md LICENSE keys/primary.pub keys/README.md dist
 fi
 
 listing="$(tar -tzf "$out")"
@@ -78,9 +87,17 @@ if tar -tvzf "$out" | grep -Eq '^[lh]'; then
 	echo "archive contains a symlink or hardlink" >&2
 	exit 1
 fi
-for file in plugin.json README.md README.zh-CN.md LICENSE; do
+if printf '%s\n' "$listing" | grep -Eq '(^|/)backups/|\.(key|pem)$'; then
+	echo "archive contains a private key or backup path" >&2
+	exit 1
+fi
+if printf '%s\n' "$listing" | grep -E '^keys/' | grep -Evq '^keys/(README\.md|primary\.pub)$'; then
+	echo "archive contains an unexpected file under keys/" >&2
+	exit 1
+fi
+for file in plugin.json README.md README.zh-CN.md LICENSE keys/primary.pub keys/README.md; do
 	if ! printf '%s\n' "$listing" | grep -qx "$file"; then
-		echo "archive root is missing $file" >&2
+		echo "archive is missing $file" >&2
 		exit 1
 	fi
 done
