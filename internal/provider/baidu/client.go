@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/limuhua/aliyun-cdn-cert/internal/provider"
+	"github.com/limuhua/cdn-cert/internal/provider"
 )
 
 type baiduClient struct {

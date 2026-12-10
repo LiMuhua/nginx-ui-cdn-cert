@@ -19,8 +19,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/limuhua/aliyun-cdn-cert/internal/provider"
-	"github.com/limuhua/aliyun-cdn-cert/internal/target"
+	"github.com/limuhua/cdn-cert/internal/provider"
+	"github.com/limuhua/cdn-cert/internal/target"
 )
 
 const (

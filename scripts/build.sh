@@ -26,7 +26,7 @@ targets=(
 mkdir -p dist
 for target in "${targets[@]}"; do
 	read -r goos goarch <<<"$target"
-	out="dist/${goos}-${goarch}/aliyun-cdn-cert"
+	out="dist/${goos}-${goarch}/cdn-cert"
 	if [ "$goos" = "windows" ]; then
 		out="${out}.exe"
 	fi

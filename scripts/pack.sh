@@ -36,7 +36,7 @@ cp "$manifest" README.md README.en.md LICENSE package/
 cp -R dist package/dist
 mkdir -p package/keys
 cp keys/primary.pub keys/README.md package/keys/
-chmod +x package/dist/*/aliyun-cdn-cert package/dist/windows-amd64/aliyun-cdn-cert.exe 2>/dev/null || true
+chmod +x package/dist/*/cdn-cert package/dist/windows-amd64/cdn-cert.exe 2>/dev/null || true
 
 if find package -type l | grep -q .; then
 	echo "package contains a symlink" >&2

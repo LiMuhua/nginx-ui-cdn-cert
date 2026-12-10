@@ -10,9 +10,9 @@ import (
 
 	"github.com/nginxui/plugin-sdk-go/protocol"
 
-	"github.com/limuhua/aliyun-cdn-cert/internal/provider"
-	"github.com/limuhua/aliyun-cdn-cert/internal/providertest"
-	"github.com/limuhua/aliyun-cdn-cert/internal/target"
+	"github.com/limuhua/cdn-cert/internal/provider"
+	"github.com/limuhua/cdn-cert/internal/providertest"
+	"github.com/limuhua/cdn-cert/internal/target"
 )
 
 var (

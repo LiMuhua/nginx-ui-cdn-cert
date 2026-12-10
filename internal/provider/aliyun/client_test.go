@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/limuhua/aliyun-cdn-cert/internal/providertest"
+	"github.com/limuhua/cdn-cert/internal/providertest"
 )
 
 // TestRPCSignatureMatchesOfficialVector checks the stdlib signer against a

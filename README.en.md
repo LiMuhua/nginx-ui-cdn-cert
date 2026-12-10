@@ -134,10 +134,10 @@ Wildcard expansion uses the existing Aliyun endpoints. The plugin requests no ad
 
 | Platform key | File | Notes |
 | --- | --- | --- |
-| `linux-amd64` | `dist/linux-amd64/aliyun-cdn-cert` | Common x86_64 Linux servers. |
-| `linux-arm64` | `dist/linux-arm64/aliyun-cdn-cert` | ARM64 Linux servers and some container environments. |
-| `windows-amd64` | `dist/windows-amd64/aliyun-cdn-cert.exe` | Nginx UI on Windows x64. |
-| `darwin-arm64` | `dist/darwin-arm64/aliyun-cdn-cert` | Apple Silicon macOS. |
+| `linux-amd64` | `dist/linux-amd64/cdn-cert` | Common x86_64 Linux servers. |
+| `linux-arm64` | `dist/linux-arm64/cdn-cert` | ARM64 Linux servers and some container environments. |
+| `windows-amd64` | `dist/windows-amd64/cdn-cert.exe` | Nginx UI on Windows x64. |
+| `darwin-arm64` | `dist/darwin-arm64/cdn-cert` | Apple Silicon macOS. |
 
 All four executables are static binaries built with `CGO_ENABLED=0`, and their paths match `server.executables` in `plugin.json`. Nginx UI sets the executable bits when it installs the plugin package.
 
@@ -431,10 +431,10 @@ bash scripts/build.sh
 The script cross-compiles with `CGO_ENABLED=0` and the flags `-trimpath`, `-buildvcs=false`, `-gcflags=all=-l`, and `-ldflags "-s -w -buildid="`, writing to:
 
 ```text
-dist/linux-amd64/aliyun-cdn-cert
-dist/linux-arm64/aliyun-cdn-cert
-dist/windows-amd64/aliyun-cdn-cert.exe
-dist/darwin-arm64/aliyun-cdn-cert
+dist/linux-amd64/cdn-cert
+dist/linux-arm64/cdn-cert
+dist/windows-amd64/cdn-cert.exe
+dist/darwin-arm64/cdn-cert
 ```
 
 Set `GO` to override the Go executable, for example `GO=/path/to/go bash scripts/build.sh`.

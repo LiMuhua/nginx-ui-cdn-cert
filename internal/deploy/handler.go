@@ -11,8 +11,8 @@ import (
 
 	sdk "github.com/nginxui/plugin-sdk-go"
 
-	"github.com/limuhua/aliyun-cdn-cert/internal/certificate"
-	"github.com/limuhua/aliyun-cdn-cert/internal/provider"
+	"github.com/limuhua/cdn-cert/internal/certificate"
+	"github.com/limuhua/cdn-cert/internal/provider"
 )
 
 var deployTotalTimeout = 4 * time.Minute

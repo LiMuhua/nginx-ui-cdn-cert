@@ -7,7 +7,7 @@ import (
 	sdk "github.com/nginxui/plugin-sdk-go"
 	"github.com/nginxui/plugin-sdk-go/protocol"
 
-	"github.com/limuhua/aliyun-cdn-cert/internal/target"
+	"github.com/limuhua/cdn-cert/internal/target"
 )
 
 // requireCDNDomains keeps the shared contract that every deploy target has at

@@ -123,10 +123,10 @@
   },
   "server": {
     "executables": {
-      "linux-amd64": "dist/linux-amd64/aliyun-cdn-cert",
-      "linux-arm64": "dist/linux-arm64/aliyun-cdn-cert",
-      "windows-amd64": "dist/windows-amd64/aliyun-cdn-cert.exe",
-      "darwin-arm64": "dist/darwin-arm64/aliyun-cdn-cert"
+      "linux-amd64": "dist/linux-amd64/cdn-cert",
+      "linux-arm64": "dist/linux-arm64/cdn-cert",
+      "windows-amd64": "dist/windows-amd64/cdn-cert.exe",
+      "darwin-arm64": "dist/darwin-arm64/cdn-cert"
     },
     "lifecycle": "on_demand",
     "idle_timeout_seconds": 300

@@ -1,17 +1,17 @@
 package deploy
 
 import (
-	"github.com/limuhua/aliyun-cdn-cert/internal/provider"
-	"github.com/limuhua/aliyun-cdn-cert/internal/provider/aliyun"
-	"github.com/limuhua/aliyun-cdn-cert/internal/provider/baidu"
-	"github.com/limuhua/aliyun-cdn-cert/internal/provider/bunny"
-	"github.com/limuhua/aliyun-cdn-cert/internal/provider/cloudflare"
-	"github.com/limuhua/aliyun-cdn-cert/internal/provider/fastly"
-	"github.com/limuhua/aliyun-cdn-cert/internal/provider/huawei"
-	"github.com/limuhua/aliyun-cdn-cert/internal/provider/qiniu"
-	"github.com/limuhua/aliyun-cdn-cert/internal/provider/tencent"
-	"github.com/limuhua/aliyun-cdn-cert/internal/provider/ucloud"
-	"github.com/limuhua/aliyun-cdn-cert/internal/provider/volcengine"
+	"github.com/limuhua/cdn-cert/internal/provider"
+	"github.com/limuhua/cdn-cert/internal/provider/aliyun"
+	"github.com/limuhua/cdn-cert/internal/provider/baidu"
+	"github.com/limuhua/cdn-cert/internal/provider/bunny"
+	"github.com/limuhua/cdn-cert/internal/provider/cloudflare"
+	"github.com/limuhua/cdn-cert/internal/provider/fastly"
+	"github.com/limuhua/cdn-cert/internal/provider/huawei"
+	"github.com/limuhua/cdn-cert/internal/provider/qiniu"
+	"github.com/limuhua/cdn-cert/internal/provider/tencent"
+	"github.com/limuhua/cdn-cert/internal/provider/ucloud"
+	"github.com/limuhua/cdn-cert/internal/provider/volcengine"
 )
 
 // defaultProviders is the registry extension point for later vendors.
