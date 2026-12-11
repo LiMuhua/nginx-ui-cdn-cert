@@ -445,7 +445,7 @@ Package:
 bash scripts/pack.sh
 ```
 
-The script reads `id` and `version` from `plugin.json`, assembles `package/` with `plugin.json`, `README.md`, `README.en.md`, `LICENSE`, `keys/primary.pub`, `keys/README.md`, `webapp/icon.svg`, and `dist/` at the root, and produces:
+The script reads `id` and `version` from `plugin.json`, assembles `package/` with `plugin.json`, `README.md`, `README.en.md`, `LICENSE`, `keys/primary.pub`, `keys/README.md`, `webapp/icon.png`, and `dist/` at the root, and produces:
 
 ```text
 release/io.github.limuhua.cdn-cert-2.1.1.tar.gz

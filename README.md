@@ -445,7 +445,7 @@ dist/darwin-arm64/cdn-cert
 bash scripts/pack.sh
 ```
 
-脚本从 `plugin.json` 读取 `id` 和 `version`，组装 `package/`（根目录为 `plugin.json`、`README.md`、`README.en.md`、`LICENSE`、`keys/primary.pub`、`keys/README.md`、`webapp/icon.svg` 和 `dist/`），生成：
+脚本从 `plugin.json` 读取 `id` 和 `version`，组装 `package/`（根目录为 `plugin.json`、`README.md`、`README.en.md`、`LICENSE`、`keys/primary.pub`、`keys/README.md`、`webapp/icon.png` 和 `dist/`），生成：
 
 ```text
 release/io.github.limuhua.cdn-cert-2.1.1.tar.gz
