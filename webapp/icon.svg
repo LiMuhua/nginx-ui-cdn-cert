@@ -1,11 +1,19 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="CDN certificate deployment">
   <defs>
-    <linearGradient id="bg" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="256" y2="256">
+    <linearGradient id="g" gradientUnits="userSpaceOnUse" x1="48" y1="20" x2="208" y2="244">
       <stop offset="0" stop-color="#2263F5"/>
       <stop offset="1" stop-color="#0C9AD8"/>
     </linearGradient>
   </defs>
-  <rect width="256" height="256" rx="56" fill="url(#bg)"/>
-  <path d="M128 42 L202.5 85 L202.5 171 L128 214 L53.5 171 L53.5 85 Z" fill="#FFFFFF"/>
-  <path d="M95 126 L121 154 L161 100" fill="none" stroke="url(#bg)" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/>
+  <g fill="url(#g)">
+    <path d="M103 200 L128 211 L112 244 L86 231 Z"/>
+    <path d="M153 200 L128 211 L144 244 L170 231 Z"/>
+  </g>
+  <path d="M128 24 L208 70 L208 166 L128 212 L48 166 L48 70 Z" fill="url(#g)" stroke="url(#g)" stroke-width="20" stroke-linejoin="round"/>
+  <g fill="#fff" stroke="#fff" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M84 100 L172 100 M84 100 L128 158 M172 100 L128 158" stroke-width="17" fill="none"/>
+    <circle cx="84" cy="100" r="19"/>
+    <circle cx="172" cy="100" r="19"/>
+    <circle cx="128" cy="158" r="19"/>
+  </g>
 </svg>
