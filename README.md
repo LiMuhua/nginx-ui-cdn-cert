@@ -76,7 +76,7 @@ nginx-ui plugin install ./release/signed/io.github.limuhua.cdn-cert-1.1.0.tar.gz
 
 `cdn_domain` 使用宿主的 `list` 控件逐项编辑：每个条目一个域名，配置值以 JSON 数组字符串保存。精确条目规则对所有 10 种目标一致；通配符条目仅阿里云 CDN 接受：
 
-- 在 **CDN domains** 列表中逐项添加/删除；必须填写 1–100 个条目；本目标只接受主机名，不接受 IP 字面量。
+- 在 **CDN域名** 列表中逐项添加/删除；必须填写 1–100 个条目；本目标只接受主机名，不接受 IP 字面量。
 - 旧版 textarea 保存的值仍兼容：去除首尾空白后不以 `[` 开头时，按换行、回车、英文逗号 `,`、分号 `;`、空格、制表符，以及中文逗号 `，`、分号 `；`、顿号 `、` 分割；以 `[` 开头时按 JSON 数组解析，不再按分隔符切分。
 - 条目会小写化、去掉首尾空白和尾点；重复项只保留第一次出现的顺序。
 - 精确条目必须是裸主机名，例如 `cdn.example.com`；不能带协议、路径、端口、通配符或方括号。
@@ -159,7 +159,7 @@ Nginx UI 不强制限制插件的网络访问；`network_hosts` 只是向安装�
 ## 快速开始
 
 1. 在证书部署目标页面选择 **Aliyun CDN**（默认列表第一项）。
-2. 填写阿里云 AccessKey ID、AccessKey Secret，并在 **CDN domains** 列表中逐条添加域名；国际站账号再填写 `cert_region=ap-southeast-1`。
+2. 填写阿里云 AccessKey ID、AccessKey Secret，并在 **CDN域名** 列表中逐条添加域名；国际站账号再填写 `cert_region=ap-southeast-1`。
 3. 在目标上选择具体证书或“全部证书”后保存。选择具体证书时，保存会检查证书 SAN 是否覆盖域名；`cert_id = 0`（全部证书）跳过保存时 SAN 检查。
 4. 先点 **Dry run（试运行）**，确认凭据可用、每个域名都已加入阿里云 CDN。
 5. 试运行通过后再执行真实推送，然后在阿里云 CDN 控制台确认 HTTPS 证书已更新。
