@@ -1,0 +1,145 @@
+msgid ""
+msgstr ""
+"Language: uk_UA\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgid "Aliyun CDN"
+msgstr "Aliyun CDN"
+
+msgid "Tencent Cloud CDN"
+msgstr "Tencent Cloud CDN"
+
+msgid "Huawei Cloud CDN"
+msgstr "Huawei Cloud CDN"
+
+msgid "Baidu AI Cloud CDN"
+msgstr "Baidu AI Cloud CDN"
+
+msgid "Volcengine CDN"
+msgstr "Volcengine CDN"
+
+msgid "Qiniu CDN"
+msgstr "Qiniu CDN"
+
+msgid "UCloud CDN"
+msgstr "UCloud CDN"
+
+msgid "Cloudflare CDN"
+msgstr "Cloudflare CDN"
+
+msgid "Bunny CDN"
+msgstr "Bunny CDN"
+
+msgid "Fastly CDN"
+msgstr "Fastly CDN"
+
+msgid "AccessKey ID"
+msgstr "AccessKey ID"
+
+msgid "AccessKey Secret"
+msgstr "AccessKey Secret"
+
+msgid "CDN domains"
+msgstr "Домени CDN"
+
+msgid "Certificate region"
+msgstr "Регіон сертифіката"
+
+msgid "Secret ID"
+msgstr "Secret ID"
+
+msgid "Secret Key"
+msgstr "Secret Key"
+
+msgid "Enterprise project ID"
+msgstr "ID корпоративного проєкту"
+
+msgid "Secret Access Key"
+msgstr "Secret Access Key"
+
+msgid "Access Key"
+msgstr "Access Key"
+
+msgid "API public key"
+msgstr "Публічний ключ API"
+
+msgid "API private key"
+msgstr "Закритий ключ API"
+
+msgid "Project ID"
+msgstr "ID проєкту"
+
+msgid "API Token"
+msgstr "API Token"
+
+msgid "Zone ID"
+msgstr "Zone ID"
+
+msgid "API Key"
+msgstr "API Key"
+
+msgid "Pull Zone ID"
+msgstr "Pull Zone ID"
+
+msgid "TLS Configuration ID"
+msgstr "ID конфігурації TLS"
+
+msgid "Aliyun AccessKey ID. Use a RAM user with only the required permissions."
+msgstr "AccessKey ID Aliyun. Використовуйте RAM-користувача лише з необхідними дозволами."
+
+msgid "Stored encrypted by Nginx UI; the interface only shows a masked value."
+msgstr "Зберігається в зашифрованому вигляді засобами Nginx UI; інтерфейс показує лише замасковане значення."
+
+msgid "Each entry is one domain. Exact hostnames and *.example.com wildcards are accepted; wildcard support depends on the target type. IP addresses are not accepted."
+msgstr "Кожен запис — це один домен. Приймаються точні імена хостів і шаблони *.example.com; підтримка шаблонів залежить від типу цілі. IP-адреси не приймаються."
+
+msgid "Optional; leave empty to use the default region."
+msgstr "Необов’язково; залиште порожнім, щоб використати регіон за замовчуванням."
+
+msgid "Tencent Cloud API Secret ID. Use a sub-account with only the required permissions."
+msgstr "Secret ID API Tencent Cloud. Використовуйте субрахунок лише з необхідними дозволами."
+
+msgid "Huawei Cloud AccessKey ID. Use a sub-account with only the required permissions."
+msgstr "AccessKey ID Huawei Cloud. Використовуйте субрахунок лише з необхідними дозволами."
+
+msgid "Optional. When set, requests include the enterprise_project_id parameter."
+msgstr "Необов’язково. Якщо вказано, запити містять параметр enterprise_project_id."
+
+msgid "Baidu AI Cloud AccessKey ID. Use a sub-account with only the required permissions."
+msgstr "AccessKey ID Baidu AI Cloud. Використовуйте субрахунок лише з необхідними дозволами."
+
+msgid "Volcengine AccessKey ID. Use a sub-account with only the required permissions."
+msgstr "AccessKey ID Volcengine. Використовуйте субрахунок лише з необхідними дозволами."
+
+msgid "Qiniu Access Key. Use a sub-account with only the required permissions."
+msgstr "Access Key Qiniu. Використовуйте субрахунок лише з необхідними дозволами."
+
+msgid "UCloud API public key (AccessKey ID). Use a sub-account with only the required permissions."
+msgstr "Публічний ключ API UCloud (AccessKey ID). Використовуйте субрахунок лише з необхідними дозволами."
+
+msgid "UCloud API private key (AccessKey Secret); stored encrypted by Nginx UI and only shown masked."
+msgstr "Закритий ключ API UCloud (AccessKey Secret); зберігається в зашифрованому вигляді засобами Nginx UI і відображається лише в замаскованому вигляді."
+
+msgid "Optional; leave empty to use the default project."
+msgstr "Необов’язково; залиште порожнім, щоб використати проєкт за замовчуванням."
+
+msgid "Cloudflare API Token used to manage Zone custom certificates."
+msgstr "API Token Cloudflare для керування користувацькими сертифікатами зони."
+
+msgid "Zone ID that owns the domains; find it on the Cloudflare dashboard overview page."
+msgstr "Zone ID, якому належать домени; знайдіть його на сторінці огляду панелі керування Cloudflare."
+
+msgid "Bunny CDN account API Key."
+msgstr "API Key облікового запису Bunny CDN."
+
+msgid "Numeric Pull Zone ID shown on the Bunny CDN Pull Zone page."
+msgstr "Числовий Pull Zone ID, що відображається на сторінці Pull Zone Bunny CDN."
+
+msgid "Fastly API Token used to manage TLS certificates."
+msgstr "API Token Fastly для керування сертифікатами TLS."
+
+msgid "Optional; leave empty to use the default Fastly TLS configuration."
+msgstr "Необов’язково; залиште порожнім, щоб використати конфігурацію TLS Fastly за замовчуванням."
+

@@ -1,0 +1,145 @@
+msgid ""
+msgstr ""
+"Language: tr_TR\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgid "Aliyun CDN"
+msgstr "Aliyun CDN"
+
+msgid "Tencent Cloud CDN"
+msgstr "Tencent Cloud CDN"
+
+msgid "Huawei Cloud CDN"
+msgstr "Huawei Cloud CDN"
+
+msgid "Baidu AI Cloud CDN"
+msgstr "Baidu AI Cloud CDN"
+
+msgid "Volcengine CDN"
+msgstr "Volcengine CDN"
+
+msgid "Qiniu CDN"
+msgstr "Qiniu CDN"
+
+msgid "UCloud CDN"
+msgstr "UCloud CDN"
+
+msgid "Cloudflare CDN"
+msgstr "Cloudflare CDN"
+
+msgid "Bunny CDN"
+msgstr "Bunny CDN"
+
+msgid "Fastly CDN"
+msgstr "Fastly CDN"
+
+msgid "AccessKey ID"
+msgstr "AccessKey ID"
+
+msgid "AccessKey Secret"
+msgstr "AccessKey Secret"
+
+msgid "CDN domains"
+msgstr "CDN alan adları"
+
+msgid "Certificate region"
+msgstr "Sertifika bölgesi"
+
+msgid "Secret ID"
+msgstr "Secret ID"
+
+msgid "Secret Key"
+msgstr "Secret Key"
+
+msgid "Enterprise project ID"
+msgstr "Kurumsal proje ID’si"
+
+msgid "Secret Access Key"
+msgstr "Secret Access Key"
+
+msgid "Access Key"
+msgstr "Access Key"
+
+msgid "API public key"
+msgstr "API genel anahtarı"
+
+msgid "API private key"
+msgstr "API özel anahtarı"
+
+msgid "Project ID"
+msgstr "Proje ID’si"
+
+msgid "API Token"
+msgstr "API Token"
+
+msgid "Zone ID"
+msgstr "Zone ID"
+
+msgid "API Key"
+msgstr "API Key"
+
+msgid "Pull Zone ID"
+msgstr "Pull Zone ID"
+
+msgid "TLS Configuration ID"
+msgstr "TLS yapılandırma ID’si"
+
+msgid "Aliyun AccessKey ID. Use a RAM user with only the required permissions."
+msgstr "Aliyun AccessKey ID. Yalnızca gerekli izinlere sahip bir RAM kullanıcısı kullanın."
+
+msgid "Stored encrypted by Nginx UI; the interface only shows a masked value."
+msgstr "Nginx UI tarafından şifrelenmiş olarak saklanır; arayüz yalnızca maskelenmiş bir değer gösterir."
+
+msgid "Each entry is one domain. Exact hostnames and *.example.com wildcards are accepted; wildcard support depends on the target type. IP addresses are not accepted."
+msgstr "Her giriş bir alan adıdır. Tam ana bilgisayar adları ve *.example.com joker karakterleri kabul edilir; joker karakter desteği hedef türüne bağlıdır. IP adresleri kabul edilmez."
+
+msgid "Optional; leave empty to use the default region."
+msgstr "İsteğe bağlıdır; varsayılan bölgeyi kullanmak için boş bırakın."
+
+msgid "Tencent Cloud API Secret ID. Use a sub-account with only the required permissions."
+msgstr "Tencent Cloud API Secret ID. Yalnızca gerekli izinlere sahip bir alt hesap kullanın."
+
+msgid "Huawei Cloud AccessKey ID. Use a sub-account with only the required permissions."
+msgstr "Huawei Cloud AccessKey ID. Yalnızca gerekli izinlere sahip bir alt hesap kullanın."
+
+msgid "Optional. When set, requests include the enterprise_project_id parameter."
+msgstr "İsteğe bağlı. Ayarlanırsa istekler enterprise_project_id parametresini içerir."
+
+msgid "Baidu AI Cloud AccessKey ID. Use a sub-account with only the required permissions."
+msgstr "Baidu AI Cloud AccessKey ID. Yalnızca gerekli izinlere sahip bir alt hesap kullanın."
+
+msgid "Volcengine AccessKey ID. Use a sub-account with only the required permissions."
+msgstr "Volcengine AccessKey ID. Yalnızca gerekli izinlere sahip bir alt hesap kullanın."
+
+msgid "Qiniu Access Key. Use a sub-account with only the required permissions."
+msgstr "Qiniu Access Key. Yalnızca gerekli izinlere sahip bir alt hesap kullanın."
+
+msgid "UCloud API public key (AccessKey ID). Use a sub-account with only the required permissions."
+msgstr "UCloud API genel anahtarı (AccessKey ID). Yalnızca gerekli izinlere sahip bir alt hesap kullanın."
+
+msgid "UCloud API private key (AccessKey Secret); stored encrypted by Nginx UI and only shown masked."
+msgstr "UCloud API özel anahtarı (AccessKey Secret); Nginx UI tarafından şifrelenmiş olarak saklanır ve yalnızca maskelenmiş olarak gösterilir."
+
+msgid "Optional; leave empty to use the default project."
+msgstr "İsteğe bağlıdır; varsayılan projeyi kullanmak için boş bırakın."
+
+msgid "Cloudflare API Token used to manage Zone custom certificates."
+msgstr "Bölgeye özel sertifikaları yönetmek için kullanılan Cloudflare API Token."
+
+msgid "Zone ID that owns the domains; find it on the Cloudflare dashboard overview page."
+msgstr "Alan adlarına ait Zone ID’yi Cloudflare kontrol panelinin genel bakış sayfasında bulabilirsiniz."
+
+msgid "Bunny CDN account API Key."
+msgstr "Bunny CDN hesabı API Key."
+
+msgid "Numeric Pull Zone ID shown on the Bunny CDN Pull Zone page."
+msgstr "Bunny CDN Pull Zone sayfasında gösterilen sayısal Pull Zone ID."
+
+msgid "Fastly API Token used to manage TLS certificates."
+msgstr "TLS sertifikalarını yönetmek için kullanılan Fastly API Token."
+
+msgid "Optional; leave empty to use the default Fastly TLS configuration."
+msgstr "İsteğe bağlıdır; varsayılan Fastly TLS yapılandırmasını kullanmak için boş bırakın."
+

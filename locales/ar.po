@@ -1,0 +1,145 @@
+msgid ""
+msgstr ""
+"Language: ar\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgid "Aliyun CDN"
+msgstr "Aliyun CDN"
+
+msgid "Tencent Cloud CDN"
+msgstr "Tencent Cloud CDN"
+
+msgid "Huawei Cloud CDN"
+msgstr "Huawei Cloud CDN"
+
+msgid "Baidu AI Cloud CDN"
+msgstr "Baidu AI Cloud CDN"
+
+msgid "Volcengine CDN"
+msgstr "Volcengine CDN"
+
+msgid "Qiniu CDN"
+msgstr "Qiniu CDN"
+
+msgid "UCloud CDN"
+msgstr "UCloud CDN"
+
+msgid "Cloudflare CDN"
+msgstr "Cloudflare CDN"
+
+msgid "Bunny CDN"
+msgstr "Bunny CDN"
+
+msgid "Fastly CDN"
+msgstr "Fastly CDN"
+
+msgid "AccessKey ID"
+msgstr "AccessKey ID"
+
+msgid "AccessKey Secret"
+msgstr "AccessKey Secret"
+
+msgid "CDN domains"
+msgstr "نطاقات CDN"
+
+msgid "Certificate region"
+msgstr "منطقة الشهادة"
+
+msgid "Secret ID"
+msgstr "Secret ID"
+
+msgid "Secret Key"
+msgstr "Secret Key"
+
+msgid "Enterprise project ID"
+msgstr "معرّف المشروع المؤسسي"
+
+msgid "Secret Access Key"
+msgstr "Secret Access Key"
+
+msgid "Access Key"
+msgstr "Access Key"
+
+msgid "API public key"
+msgstr "مفتاح API العام"
+
+msgid "API private key"
+msgstr "مفتاح API الخاص"
+
+msgid "Project ID"
+msgstr "معرّف المشروع"
+
+msgid "API Token"
+msgstr "API Token"
+
+msgid "Zone ID"
+msgstr "Zone ID"
+
+msgid "API Key"
+msgstr "API Key"
+
+msgid "Pull Zone ID"
+msgstr "Pull Zone ID"
+
+msgid "TLS Configuration ID"
+msgstr "معرّف تكوين TLS"
+
+msgid "Aliyun AccessKey ID. Use a RAM user with only the required permissions."
+msgstr "معرّف AccessKey ID الخاص بـ Aliyun. استخدم مستخدم RAM يملك الأذونات المطلوبة فقط."
+
+msgid "Stored encrypted by Nginx UI; the interface only shows a masked value."
+msgstr "يُخزَّن مشفَّرًا بواسطة Nginx UI؛ وتعرض الواجهة قيمة مقنّعة فقط."
+
+msgid "Each entry is one domain. Exact hostnames and *.example.com wildcards are accepted; wildcard support depends on the target type. IP addresses are not accepted."
+msgstr "كل إدخال هو نطاق واحد. تُقبل أسماء المضيفين الدقيقة وأحرف البدل *.example.com؛ ويعتمد دعم أحرف البدل على نوع الهدف. لا تُقبل عناوين IP."
+
+msgid "Optional; leave empty to use the default region."
+msgstr "اختياري؛ اتركه فارغًا لاستخدام المنطقة الافتراضية."
+
+msgid "Tencent Cloud API Secret ID. Use a sub-account with only the required permissions."
+msgstr "معرّف Secret ID لواجهة API الخاصة بـ Tencent Cloud. استخدم حسابًا فرعيًا يملك الأذونات المطلوبة فقط."
+
+msgid "Huawei Cloud AccessKey ID. Use a sub-account with only the required permissions."
+msgstr "معرّف AccessKey ID الخاص بـ Huawei Cloud. استخدم حسابًا فرعيًا يملك الأذونات المطلوبة فقط."
+
+msgid "Optional. When set, requests include the enterprise_project_id parameter."
+msgstr "اختياري. عند التعيين، تتضمن الطلبات المعامل enterprise_project_id."
+
+msgid "Baidu AI Cloud AccessKey ID. Use a sub-account with only the required permissions."
+msgstr "معرّف AccessKey ID الخاص بـ Baidu AI Cloud. استخدم حسابًا فرعيًا يملك الأذونات المطلوبة فقط."
+
+msgid "Volcengine AccessKey ID. Use a sub-account with only the required permissions."
+msgstr "معرّف AccessKey ID الخاص بـ Volcengine. استخدم حسابًا فرعيًا يملك الأذونات المطلوبة فقط."
+
+msgid "Qiniu Access Key. Use a sub-account with only the required permissions."
+msgstr "مفتاح Access Key الخاص بـ Qiniu. استخدم حسابًا فرعيًا يملك الأذونات المطلوبة فقط."
+
+msgid "UCloud API public key (AccessKey ID). Use a sub-account with only the required permissions."
+msgstr "المفتاح العام لواجهة API الخاصة بـ UCloud (AccessKey ID). استخدم حسابًا فرعيًا يملك الأذونات المطلوبة فقط."
+
+msgid "UCloud API private key (AccessKey Secret); stored encrypted by Nginx UI and only shown masked."
+msgstr "المفتاح الخاص لواجهة API الخاصة بـ UCloud (AccessKey Secret)؛ يُخزَّن مشفَّرًا بواسطة Nginx UI ويُعرض مقنّعًا فقط."
+
+msgid "Optional; leave empty to use the default project."
+msgstr "اختياري؛ اتركه فارغًا لاستخدام المشروع الافتراضي."
+
+msgid "Cloudflare API Token used to manage Zone custom certificates."
+msgstr "رمز API Token الخاص بـ Cloudflare المستخدم لإدارة الشهادات المخصّصة للنطاق."
+
+msgid "Zone ID that owns the domains; find it on the Cloudflare dashboard overview page."
+msgstr "معرّف Zone ID الذي يملك النطاقات؛ اعثر عليه في صفحة النظرة العامة للوحة تحكم Cloudflare."
+
+msgid "Bunny CDN account API Key."
+msgstr "مفتاح API Key لحساب Bunny CDN."
+
+msgid "Numeric Pull Zone ID shown on the Bunny CDN Pull Zone page."
+msgstr "معرّف Pull Zone ID الرقمي المعروض في صفحة Pull Zone الخاصة بـ Bunny CDN."
+
+msgid "Fastly API Token used to manage TLS certificates."
+msgstr "رمز API Token الخاص بـ Fastly المستخدم لإدارة شهادات TLS."
+
+msgid "Optional; leave empty to use the default Fastly TLS configuration."
+msgstr "اختياري؛ اتركه فارغًا لاستخدام تكوين TLS الافتراضي الخاص بـ Fastly."
+

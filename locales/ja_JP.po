@@ -1,0 +1,145 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: CDN Certificate Deploy\n"
+"Language: ja_JP\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgid "Aliyun CDN"
+msgstr "Aliyun CDN"
+
+msgid "AccessKey ID"
+msgstr "AccessKey ID"
+
+msgid "Aliyun AccessKey ID. Use a RAM user with only the required permissions."
+msgstr "Aliyun の AccessKey ID。必要な権限のみを持つ RAM ユーザーを使用してください。"
+
+msgid "AccessKey Secret"
+msgstr "AccessKey Secret"
+
+msgid "Stored encrypted by Nginx UI; the interface only shows a masked value."
+msgstr "Nginx UI で暗号化して保存され、画面にはマスクされた値のみ表示されます。"
+
+msgid "CDN domains"
+msgstr "CDN ドメイン"
+
+msgid "Each entry is one domain. Exact hostnames and *.example.com wildcards are accepted; wildcard support depends on the target type. IP addresses are not accepted."
+msgstr "各項目に 1 つのドメインを指定します。完全なホスト名と *.example.com ワイルドカードを使用できます。ワイルドカードのサポートはターゲットの種類によって異なります。IP アドレスは使用できません。"
+
+msgid "Certificate region"
+msgstr "証明書リージョン"
+
+msgid "Optional; leave empty to use the default region."
+msgstr "任意です。空欄の場合はデフォルトのリージョンが使用されます。"
+
+msgid "Tencent Cloud CDN"
+msgstr "Tencent Cloud CDN"
+
+msgid "Secret ID"
+msgstr "Secret ID"
+
+msgid "Tencent Cloud API Secret ID. Use a sub-account with only the required permissions."
+msgstr "Tencent Cloud API Secret ID。必要な権限のみを持つサブアカウントを使用してください。"
+
+msgid "Secret Key"
+msgstr "Secret Key"
+
+msgid "Huawei Cloud CDN"
+msgstr "Huawei Cloud CDN"
+
+msgid "Huawei Cloud AccessKey ID. Use a sub-account with only the required permissions."
+msgstr "Huawei Cloud AccessKey ID。必要な権限のみを持つサブアカウントを使用してください。"
+
+msgid "Enterprise project ID"
+msgstr "エンタープライズプロジェクト ID"
+
+msgid "Optional. When set, requests include the enterprise_project_id parameter."
+msgstr "任意です。設定すると、リクエストに enterprise_project_id パラメータが含まれます。"
+
+msgid "Baidu AI Cloud CDN"
+msgstr "Baidu AI Cloud CDN"
+
+msgid "Baidu AI Cloud AccessKey ID. Use a sub-account with only the required permissions."
+msgstr "Baidu AI Cloud AccessKey ID。必要な権限のみを持つサブアカウントを使用してください。"
+
+msgid "Secret Access Key"
+msgstr "Secret Access Key"
+
+msgid "Volcengine CDN"
+msgstr "Volcengine CDN"
+
+msgid "Volcengine AccessKey ID. Use a sub-account with only the required permissions."
+msgstr "Volcengine AccessKey ID。必要な権限のみを持つサブアカウントを使用してください。"
+
+msgid "Qiniu CDN"
+msgstr "Qiniu CDN"
+
+msgid "Access Key"
+msgstr "Access Key"
+
+msgid "Qiniu Access Key. Use a sub-account with only the required permissions."
+msgstr "Qiniu Access Key。必要な権限のみを持つサブアカウントを使用してください。"
+
+msgid "UCloud CDN"
+msgstr "UCloud CDN"
+
+msgid "API public key"
+msgstr "API 公開鍵"
+
+msgid "UCloud API public key (AccessKey ID). Use a sub-account with only the required permissions."
+msgstr "UCloud API 公開鍵（AccessKey ID）。必要な権限のみを持つサブアカウントを使用してください。"
+
+msgid "API private key"
+msgstr "API 秘密鍵"
+
+msgid "UCloud API private key (AccessKey Secret); stored encrypted by Nginx UI and only shown masked."
+msgstr "UCloud API 秘密鍵（AccessKey Secret）。Nginx UI で暗号化して保存され、マスクされた値のみ表示されます。"
+
+msgid "Project ID"
+msgstr "プロジェクト ID"
+
+msgid "Optional; leave empty to use the default project."
+msgstr "任意です。空欄の場合はデフォルトのプロジェクトが使用されます。"
+
+msgid "Cloudflare CDN"
+msgstr "Cloudflare CDN"
+
+msgid "API Token"
+msgstr "API Token"
+
+msgid "Cloudflare API Token used to manage Zone custom certificates."
+msgstr "Zone のカスタム証明書を管理するための Cloudflare API Token。"
+
+msgid "Zone ID"
+msgstr "Zone ID"
+
+msgid "Zone ID that owns the domains; find it on the Cloudflare dashboard overview page."
+msgstr "ドメインを所有する Zone ID。Cloudflare ダッシュボードの概要ページで確認できます。"
+
+msgid "Bunny CDN"
+msgstr "Bunny CDN"
+
+msgid "API Key"
+msgstr "API Key"
+
+msgid "Bunny CDN account API Key."
+msgstr "Bunny CDN アカウントの API Key。"
+
+msgid "Pull Zone ID"
+msgstr "Pull Zone ID"
+
+msgid "Numeric Pull Zone ID shown on the Bunny CDN Pull Zone page."
+msgstr "Bunny CDN の Pull Zone ページに表示される数値の Pull Zone ID。"
+
+msgid "Fastly CDN"
+msgstr "Fastly CDN"
+
+msgid "Fastly API Token used to manage TLS certificates."
+msgstr "TLS 証明書を管理するための Fastly API Token。"
+
+msgid "TLS Configuration ID"
+msgstr "TLS Configuration ID"
+
+msgid "Optional; leave empty to use the default Fastly TLS configuration."
+msgstr "任意です。空欄の場合は Fastly のデフォルト TLS 設定が使用されます。"

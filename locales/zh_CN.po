@@ -1,0 +1,145 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: CDN Certificate Deploy\n"
+"Language: zh_CN\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgid "Aliyun CDN"
+msgstr "阿里云 CDN"
+
+msgid "AccessKey ID"
+msgstr "AccessKey ID"
+
+msgid "Aliyun AccessKey ID. Use a RAM user with only the required permissions."
+msgstr "阿里云 AccessKey ID。建议使用仅具备所需权限的 RAM 用户。"
+
+msgid "AccessKey Secret"
+msgstr "AccessKey Secret"
+
+msgid "Stored encrypted by Nginx UI; the interface only shows a masked value."
+msgstr "由 Nginx UI 加密存储，界面仅显示掩码值。"
+
+msgid "CDN domains"
+msgstr "加速域名"
+
+msgid "Each entry is one domain. Exact hostnames and *.example.com wildcards are accepted; wildcard support depends on the target type. IP addresses are not accepted."
+msgstr "每项一个域名。支持精确主机名和 *.example.com 通配符，通配符支持取决于目标类型；不接受 IP 地址。"
+
+msgid "Certificate region"
+msgstr "证书区域"
+
+msgid "Optional; leave empty to use the default region."
+msgstr "可选；留空使用默认区域。"
+
+msgid "Tencent Cloud CDN"
+msgstr "腾讯云 CDN"
+
+msgid "Secret ID"
+msgstr "Secret ID"
+
+msgid "Tencent Cloud API Secret ID. Use a sub-account with only the required permissions."
+msgstr "腾讯云 API Secret ID。建议使用仅具备所需权限的子账号。"
+
+msgid "Secret Key"
+msgstr "Secret Key"
+
+msgid "Huawei Cloud CDN"
+msgstr "华为云 CDN"
+
+msgid "Huawei Cloud AccessKey ID. Use a sub-account with only the required permissions."
+msgstr "华为云 AccessKey ID。建议使用仅具备所需权限的子账号。"
+
+msgid "Enterprise project ID"
+msgstr "企业项目 ID"
+
+msgid "Optional. When set, requests include the enterprise_project_id parameter."
+msgstr "可选。设置后，请求将携带 enterprise_project_id 参数。"
+
+msgid "Baidu AI Cloud CDN"
+msgstr "百度智能云 CDN"
+
+msgid "Baidu AI Cloud AccessKey ID. Use a sub-account with only the required permissions."
+msgstr "百度智能云 AccessKey ID。建议使用仅具备所需权限的子账号。"
+
+msgid "Secret Access Key"
+msgstr "Secret Access Key"
+
+msgid "Volcengine CDN"
+msgstr "火山引擎 CDN"
+
+msgid "Volcengine AccessKey ID. Use a sub-account with only the required permissions."
+msgstr "火山引擎 AccessKey ID。建议使用仅具备所需权限的子账号。"
+
+msgid "Qiniu CDN"
+msgstr "七牛云 CDN"
+
+msgid "Access Key"
+msgstr "Access Key"
+
+msgid "Qiniu Access Key. Use a sub-account with only the required permissions."
+msgstr "七牛云 Access Key。建议使用仅具备所需权限的子账号。"
+
+msgid "UCloud CDN"
+msgstr "UCloud CDN"
+
+msgid "API public key"
+msgstr "API 公钥"
+
+msgid "UCloud API public key (AccessKey ID). Use a sub-account with only the required permissions."
+msgstr "UCloud API 公钥（AccessKey ID）。建议使用仅具备所需权限的子账号。"
+
+msgid "API private key"
+msgstr "API 私钥"
+
+msgid "UCloud API private key (AccessKey Secret); stored encrypted by Nginx UI and only shown masked."
+msgstr "UCloud API 私钥（AccessKey Secret）；由 Nginx UI 加密存储，界面仅显示掩码值。"
+
+msgid "Project ID"
+msgstr "项目 ID"
+
+msgid "Optional; leave empty to use the default project."
+msgstr "可选；留空使用默认项目。"
+
+msgid "Cloudflare CDN"
+msgstr "Cloudflare CDN"
+
+msgid "API Token"
+msgstr "API Token"
+
+msgid "Cloudflare API Token used to manage Zone custom certificates."
+msgstr "Cloudflare API Token，用于管理 Zone 自定义证书。"
+
+msgid "Zone ID"
+msgstr "Zone ID"
+
+msgid "Zone ID that owns the domains; find it on the Cloudflare dashboard overview page."
+msgstr "域名所属的 Zone ID，可在 Cloudflare 控制台概览页查看。"
+
+msgid "Bunny CDN"
+msgstr "Bunny CDN"
+
+msgid "API Key"
+msgstr "API Key"
+
+msgid "Bunny CDN account API Key."
+msgstr "Bunny CDN 账号 API Key。"
+
+msgid "Pull Zone ID"
+msgstr "Pull Zone ID"
+
+msgid "Numeric Pull Zone ID shown on the Bunny CDN Pull Zone page."
+msgstr "Bunny CDN Pull Zone 页面显示的数字 Pull Zone ID。"
+
+msgid "Fastly CDN"
+msgstr "Fastly CDN"
+
+msgid "Fastly API Token used to manage TLS certificates."
+msgstr "Fastly API Token，用于管理 TLS 证书。"
+
+msgid "TLS Configuration ID"
+msgstr "TLS Configuration ID"
+
+msgid "Optional; leave empty to use the default Fastly TLS configuration."
+msgstr "可选；留空使用 Fastly 默认 TLS 配置。"

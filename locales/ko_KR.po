@@ -1,0 +1,145 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: CDN Certificate Deploy\n"
+"Language: ko_KR\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgid "Aliyun CDN"
+msgstr "Aliyun CDN"
+
+msgid "AccessKey ID"
+msgstr "AccessKey ID"
+
+msgid "Aliyun AccessKey ID. Use a RAM user with only the required permissions."
+msgstr "Aliyun AccessKey ID입니다. 필요한 권한만 가진 RAM 사용자를 사용하세요."
+
+msgid "AccessKey Secret"
+msgstr "AccessKey Secret"
+
+msgid "Stored encrypted by Nginx UI; the interface only shows a masked value."
+msgstr "Nginx UI에서 암호화하여 저장되며, 인터페이스에는 마스킹된 값만 표시됩니다."
+
+msgid "CDN domains"
+msgstr "CDN 도메인"
+
+msgid "Each entry is one domain. Exact hostnames and *.example.com wildcards are accepted; wildcard support depends on the target type. IP addresses are not accepted."
+msgstr "각 항목에 하나의 도메인을 입력합니다. 정확한 호스트 이름과 *.example.com 와일드카드를 사용할 수 있으며, 와일드카드 지원 여부는 대상 유형에 따라 다릅니다. IP 주소는 사용할 수 없습니다."
+
+msgid "Certificate region"
+msgstr "인증서 리전"
+
+msgid "Optional; leave empty to use the default region."
+msgstr "선택 사항이며, 비워 두면 기본 리전을 사용합니다."
+
+msgid "Tencent Cloud CDN"
+msgstr "Tencent Cloud CDN"
+
+msgid "Secret ID"
+msgstr "Secret ID"
+
+msgid "Tencent Cloud API Secret ID. Use a sub-account with only the required permissions."
+msgstr "Tencent Cloud API Secret ID입니다. 필요한 권한만 가진 하위 계정을 사용하세요."
+
+msgid "Secret Key"
+msgstr "Secret Key"
+
+msgid "Huawei Cloud CDN"
+msgstr "Huawei Cloud CDN"
+
+msgid "Huawei Cloud AccessKey ID. Use a sub-account with only the required permissions."
+msgstr "Huawei Cloud AccessKey ID입니다. 필요한 권한만 가진 하위 계정을 사용하세요."
+
+msgid "Enterprise project ID"
+msgstr "엔터프라이즈 프로젝트 ID"
+
+msgid "Optional. When set, requests include the enterprise_project_id parameter."
+msgstr "선택 사항입니다. 설정하면 요청에 enterprise_project_id 파라미터가 포함됩니다."
+
+msgid "Baidu AI Cloud CDN"
+msgstr "Baidu AI Cloud CDN"
+
+msgid "Baidu AI Cloud AccessKey ID. Use a sub-account with only the required permissions."
+msgstr "Baidu AI Cloud AccessKey ID입니다. 필요한 권한만 가진 하위 계정을 사용하세요."
+
+msgid "Secret Access Key"
+msgstr "Secret Access Key"
+
+msgid "Volcengine CDN"
+msgstr "Volcengine CDN"
+
+msgid "Volcengine AccessKey ID. Use a sub-account with only the required permissions."
+msgstr "Volcengine AccessKey ID입니다. 필요한 권한만 가진 하위 계정을 사용하세요."
+
+msgid "Qiniu CDN"
+msgstr "Qiniu CDN"
+
+msgid "Access Key"
+msgstr "Access Key"
+
+msgid "Qiniu Access Key. Use a sub-account with only the required permissions."
+msgstr "Qiniu Access Key입니다. 필요한 권한만 가진 하위 계정을 사용하세요."
+
+msgid "UCloud CDN"
+msgstr "UCloud CDN"
+
+msgid "API public key"
+msgstr "API 공개 키"
+
+msgid "UCloud API public key (AccessKey ID). Use a sub-account with only the required permissions."
+msgstr "UCloud API 공개 키(AccessKey ID)입니다. 필요한 권한만 가진 하위 계정을 사용하세요."
+
+msgid "API private key"
+msgstr "API 개인 키"
+
+msgid "UCloud API private key (AccessKey Secret); stored encrypted by Nginx UI and only shown masked."
+msgstr "UCloud API 개인 키(AccessKey Secret)입니다. Nginx UI에서 암호화하여 저장되며, 마스킹된 값만 표시됩니다."
+
+msgid "Project ID"
+msgstr "프로젝트 ID"
+
+msgid "Optional; leave empty to use the default project."
+msgstr "선택 사항이며, 비워 두면 기본 프로젝트를 사용합니다."
+
+msgid "Cloudflare CDN"
+msgstr "Cloudflare CDN"
+
+msgid "API Token"
+msgstr "API Token"
+
+msgid "Cloudflare API Token used to manage Zone custom certificates."
+msgstr "Zone 사용자 지정 인증서를 관리하기 위한 Cloudflare API Token입니다."
+
+msgid "Zone ID"
+msgstr "Zone ID"
+
+msgid "Zone ID that owns the domains; find it on the Cloudflare dashboard overview page."
+msgstr "도메인을 소유한 Zone ID이며, Cloudflare 대시보드 개요 페이지에서 확인할 수 있습니다."
+
+msgid "Bunny CDN"
+msgstr "Bunny CDN"
+
+msgid "API Key"
+msgstr "API Key"
+
+msgid "Bunny CDN account API Key."
+msgstr "Bunny CDN 계정 API Key입니다."
+
+msgid "Pull Zone ID"
+msgstr "Pull Zone ID"
+
+msgid "Numeric Pull Zone ID shown on the Bunny CDN Pull Zone page."
+msgstr "Bunny CDN Pull Zone 페이지에 표시되는 숫자형 Pull Zone ID입니다."
+
+msgid "Fastly CDN"
+msgstr "Fastly CDN"
+
+msgid "Fastly API Token used to manage TLS certificates."
+msgstr "TLS 인증서를 관리하기 위한 Fastly API Token입니다."
+
+msgid "TLS Configuration ID"
+msgstr "TLS Configuration ID"
+
+msgid "Optional; leave empty to use the default Fastly TLS configuration."
+msgstr "선택 사항이며, 비워 두면 Fastly 기본 TLS 구성을 사용합니다."
