@@ -9,7 +9,7 @@ Current version `1.1.0` ships signed packages only and requires Nginx UI ≥ 3.1
 ## Features
 
 - `cert.deploy` integration: Nginx UI starts the plugin process and calls `deploy.push` when a bound certificate is issued, renewed, or deployed manually.
-- 10 deployment targets: Aliyun, Tencent Cloud, Huawei Cloud, Baidu AI Cloud, Volcengine, Qiniu, UCloud, Cloudflare, Bunny, and Fastly CDN.
+- 10 deployment targets: Aliyun, Cloudflare, Tencent Cloud, Baidu AI Cloud, Volcengine, Qiniu, UCloud, Bunny, Fastly, and Huawei Cloud CDN.
 - 1–100 domain entries per target. All 10 `cdn_domain` fields use the host `list` control and store the value as a JSON array; legacy textarea values with separators still parse, and entries are lowercased and deduplicated.
 - Aliyun CDN wildcard entries: an entry may use one leading `*.` label. Before deployment the plugin lists the account's CDN domains with `DescribeUserDomains`, expands the entry to the matching normal-status domains, and updates each domain. Success messages and logs report the actual expanded count N.
 - Save-time SAN validation: when the target is bound to a specific certificate (`cert_id != 0`) and the host provides certificate context, `deploy.validate` checks that the certificate SAN covers the configured domains; no network access and no private-key check. Skipped when `cert_id = 0` or no context is provided.
@@ -24,15 +24,15 @@ Current version `1.1.0` ships signed packages only and requires Nginx UI ≥ 3.1
 | Target code | Provider | Required fields | Optional fields | Notes |
 | --- | --- | --- | --- | --- |
 | `aliyun-cdn` | Aliyun CDN | `access_key_id`, `access_key_secret` | `cert_region` | Domestic sites default to `cn-hangzhou`; international sites use `ap-southeast-1`. Supports one leading `*.` wildcard per entry, expanded via `DescribeUserDomains` before deployment; exact-only lists do not call that API. |
+| `cloudflare-cdn` | Cloudflare CDN | `api_token`, `zone_id` | — | Zone custom certificates require a Business or Enterprise plan. |
 | `tencent-cdn` | Tencent Cloud CDN | `secret_id`, `secret_key` | — | Uses the Tencent Cloud CDN certificate API. |
-| `huawei-cdn` | Huawei Cloud CDN | `access_key_id`, `access_key_secret` | `enterprise_project_id` | `CDN.0414` means the private key format is not RSA; Huawei Cloud supports only RSA private keys. Certificate-chain problems return other `CDN.04xx` codes; the plugin maps `CDN.0402`–`CDN.0414` uniformly to `-32602`. |
 | `baidu-cdn` | Baidu AI Cloud CDN | `access_key_id`, `secret_access_key` | — | Uses the Baidu AI Cloud CDN certificate API. |
 | `volcengine-cdn` | Volcengine CDN | `access_key_id`, `secret_access_key` | — | Uploads with `Source=cdn_cert_hosting`, then deploys the certificate by domain. CDN certificate hosting must first be enabled for the account through a support ticket; without it, a real push fails. |
 | `qiniu-cdn` | Qiniu CDN | `access_key`, `secret_key` | — | Certificate upload uses `fusion.qiniuapi.com`; domain binding uses `api.qiniu.com`. |
 | `ucloud-cdn` | UCloud CDN | `public_key`, `private_key` | `project_id` | Reads all domains through `GetUcdnDomainInfoList`, paging by `PageIndex` starting at 1. |
-| `cloudflare-cdn` | Cloudflare CDN | `api_token`, `zone_id` | — | Zone custom certificates require a Business or Enterprise plan. |
 | `bunny-cdn` | Bunny CDN | `api_key`, `pull_zone_id` | — | Each target specifies one numeric Pull Zone ID. |
 | `fastly-cdn` | Fastly CDN | `api_token` | `tls_configuration_id` | The token needs TLS management permission; when the TLS Configuration ID is empty, the default TLS configuration is used. |
+| `huawei-cdn` | Huawei Cloud CDN | `access_key_id`, `access_key_secret` | `enterprise_project_id` | `CDN.0414` means the private key format is not RSA; Huawei Cloud supports only RSA private keys. Certificate-chain problems return other `CDN.04xx` codes; the plugin maps `CDN.0402`–`CDN.0414` uniformly to `-32602`. |
 
 Run a dry run on a test domain before a real push for every target, and verify the result in the provider console.
 
@@ -284,6 +284,10 @@ An exact-only domain list uses only `cdn:DescribeCdnDomainDetail` and `cdn:SetCd
 - [DescribeCdnDomainDetail](https://help.aliyun.com/zh/cdn/developer-reference/api-cdn-2018-05-10-describecdndomaindetail)
 - [SetCdnDomainSSLCertificate](https://help.aliyun.com/zh/cdn/developer-reference/api-cdn-2018-05-10-setcdndomainsslcertificate)
 
+### Cloudflare CDN
+
+Grant the API token the Zone-level `SSL and Certificates` permission: Read for dry runs, Edit for real pushes. Limit the token to the target Zone. The token does not need Zone:Read or any Account permission. Official reference: [Create a custom certificate](https://developers.cloudflare.com/api/ssl/custom-certificates/methods/create/)
+
 ### Tencent Cloud CDN
 
 | Action | Access | Purpose |
@@ -312,39 +316,6 @@ A real push reads the existing domain configuration before updating it, so crede
 ```
 
 Official reference: [CDN console permissions](https://cloud.tencent.com/document/product/228/41867)
-
-### Huawei Cloud CDN
-
-| Action | Access | Purpose |
-| --- | --- | --- |
-| `cdn:configuration:queryDomainList` | Read | Lists CDN domains. |
-| `cdn:configuration:queryDomain` | Read | Reads one domain configuration. |
-| `cdn:configuration:queryDomains` | Read | Reads several domain configurations. |
-| `cdn:configuration:ModifyHttpsConf` | Write | Updates the HTTPS certificate configuration. |
-
-Custom IAM policy skeleton:
-
-```json
-{
-  "Version": "1.1",
-  "Statement": [
-    {
-      "Effect": "Allow",
-      "Action": [
-        "cdn:configuration:queryDomainList",
-        "cdn:configuration:queryDomain",
-        "cdn:configuration:queryDomains",
-        "cdn:configuration:ModifyHttpsConf"
-      ],
-      "Resource": [
-        "cdn:*:*:*:domain/*"
-      ]
-    }
-  ]
-}
-```
-
-Official policy reference: [CDN policy authorization](https://support.huaweicloud.com/api-cdn/cdn_02_0122.html)
 
 ### Baidu AI Cloud CDN
 
@@ -421,10 +392,6 @@ Scope the policy with QRN resources limited to the target domains, and verify th
 
 UCloud provides an IAM and AccessKey authorization model, but the public UCDN documentation does not list the IAM Action names or policy syntax for the calls this plugin makes (`GetUcdnDomainInfoList`, `AddCertificate`, and `UpdateUcdnDomainHttpsConfigV2`). The exact least-privilege policy could not be confirmed from official documentation. Use a dedicated least-privilege subaccount and confirm its UCDN permissions in the UCloud console before deployment. Official reference: [GetUcdnDomainInfoList](https://docs.ucloud.cn/api/ucdn-api/get_ucdn_domain_info_list)
 
-### Cloudflare CDN
-
-Grant the API token the Zone-level `SSL and Certificates` permission: Read for dry runs, Edit for real pushes. Limit the token to the target Zone. The token does not need Zone:Read or any Account permission. Official reference: [Create a custom certificate](https://developers.cloudflare.com/api/ssl/custom-certificates/methods/create/)
-
 ### Bunny CDN
 
 Create a scoped API key with `PullZone.Read` and `PullZone.Update`, and restrict the key resource to the target Pull Zone. An account API Key grants broader access and does not meet the least-privilege requirement. Official reference: [Scoped API keys](https://bunny.net/docs/api-reference/scoped-api-keys)
@@ -432,6 +399,39 @@ Create a scoped API key with `PullZone.Read` and `PullZone.Update`, and restrict
 ### Fastly CDN
 
 Use a token with the `tls_admin` role for writes or `tls_viewer` for read-only dry runs, or a single-role token with `tls_access:true`. Token scope is `global` for write and `global:read` for read-only; the scopes `tls:read` and `tls:write` do not exist. Official references: [User API tokens](https://www.fastly.com/documentation/reference/api/auth-tokens/user/) and [Automation Tokens](https://www.fastly.com/documentation/reference/api/auth-tokens/automation/)
+
+### Huawei Cloud CDN
+
+| Action | Access | Purpose |
+| --- | --- | --- |
+| `cdn:configuration:queryDomainList` | Read | Lists CDN domains. |
+| `cdn:configuration:queryDomain` | Read | Reads one domain configuration. |
+| `cdn:configuration:queryDomains` | Read | Reads several domain configurations. |
+| `cdn:configuration:ModifyHttpsConf` | Write | Updates the HTTPS certificate configuration. |
+
+Custom IAM policy skeleton:
+
+```json
+{
+  "Version": "1.1",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": [
+        "cdn:configuration:queryDomainList",
+        "cdn:configuration:queryDomain",
+        "cdn:configuration:queryDomains",
+        "cdn:configuration:ModifyHttpsConf"
+      ],
+      "Resource": [
+        "cdn:*:*:*:domain/*"
+      ]
+    }
+  ]
+}
+```
+
+Official policy reference: [CDN policy authorization](https://support.huaweicloud.com/api-cdn/cdn_02_0122.html)
 
 ## Build
 

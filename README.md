@@ -9,7 +9,7 @@ Nginx UI 的 CDN 证书部署插件。Nginx UI 通过 `cert.deploy` 能力把证
 ## 功能
 
 - `cert.deploy` 集成：证书签发、续期或手动部署时，Nginx UI 按绑定关系启动插件进程并调用 `deploy.push`。
-- 支持 10 种部署目标：阿里云、腾讯云、华为云、百度智能云、火山引擎、七牛云、UCloud、Cloudflare、Bunny、Fastly CDN。
+- 支持 10 种部署目标：阿里云、Cloudflare、腾讯云、百度智能云、火山引擎、七牛云、UCloud、Bunny、Fastly、华为云 CDN。
 - 一个目标可填写 1–100 个域名条目。10 个 `cdn_domain` 字段使用宿主的 `list` 控件逐项编辑，值以 JSON 数组保存；旧版 textarea 分隔符值仍兼容解析，自动小写化并去重。
 - 阿里云 CDN 支持 `*.example.com` 形式的通配符条目：部署前用 `DescribeUserDomains` 拉取账号下的 CDN 域名，展开为匹配的正常状态域名后逐域更新；成功消息和日志中的计数为实际展开的 N。
 - 保存时 SAN 校验：目标绑定具体证书（`cert_id != 0`）且宿主提供证书上下文时，`deploy.validate` 检查配置域名被证书 SAN 覆盖；不联网、不检查私钥。`cert_id = 0` 或无证书上下文时跳过。
@@ -24,15 +24,15 @@ Nginx UI 的 CDN 证书部署插件。Nginx UI 通过 `cert.deploy` 能力把证
 | 目标类型 | 厂商 | 必填字段 | 可选字段 | 说明 |
 | --- | --- | --- | --- | --- |
 | `aliyun-cdn` | Aliyun CDN | `access_key_id`、`access_key_secret` | `cert_region` | 国内站默认 `cn-hangzhou`；国际站使用 `ap-southeast-1`。每个条目支持一个前导 `*.` 通配符，部署前通过 `DescribeUserDomains` 展开；仅精确域名列表不会调用该接口。 |
+| `cloudflare-cdn` | Cloudflare CDN | `api_token`、`zone_id` | — | 使用 Zone 自定义证书，Zone 需要 Business 或 Enterprise 套餐。 |
 | `tencent-cdn` | Tencent Cloud CDN | `secret_id`、`secret_key` | — | 使用腾讯云 CDN 证书接口。 |
-| `huawei-cdn` | Huawei Cloud CDN | `access_key_id`、`access_key_secret` | `enterprise_project_id` | `CDN.0414` 表示私钥格式不是 RSA；华为云官方仅支持 RSA 私钥。证书链问题会返回其他 `CDN.04xx` 码；插件对 `CDN.0402`–`CDN.0414` 统一映射为 `-32602`。 |
 | `baidu-cdn` | Baidu AI Cloud CDN | `access_key_id`、`secret_access_key` | — | 使用百度智能云 CDN 证书接口。 |
 | `volcengine-cdn` | Volcengine CDN | `access_key_id`、`secret_access_key` | — | 先以 `Source=cdn_cert_hosting` 上传到 CDN 证书托管，再按域名部署证书。账号需先提交工单开通 CDN 证书托管；未开通时真实推送会失败。 |
 | `qiniu-cdn` | Qiniu CDN | `access_key`、`secret_key` | — | 证书上传走 `fusion.qiniuapi.com`，域名绑定走 `api.qiniu.com`。 |
 | `ucloud-cdn` | UCloud CDN | `public_key`、`private_key` | `project_id` | 通过 `GetUcdnDomainInfoList` 按 `PageIndex`（从 1 开始）分页读取全部域名。 |
-| `cloudflare-cdn` | Cloudflare CDN | `api_token`、`zone_id` | — | 使用 Zone 自定义证书，Zone 需要 Business 或 Enterprise 套餐。 |
 | `bunny-cdn` | Bunny CDN | `api_key`、`pull_zone_id` | — | 每个目标填写一个数字 Pull Zone ID。 |
 | `fastly-cdn` | Fastly CDN | `api_token` | `tls_configuration_id` | Token 需要 TLS 管理权限；TLS Configuration ID 留空时使用默认 TLS 配置。 |
+| `huawei-cdn` | Huawei Cloud CDN | `access_key_id`、`access_key_secret` | `enterprise_project_id` | `CDN.0414` 表示私钥格式不是 RSA；华为云官方仅支持 RSA 私钥。证书链问题会返回其他 `CDN.04xx` 码；插件对 `CDN.0402`–`CDN.0414` 统一映射为 `-32602`。 |
 
 所有目标都应在测试域名上先试运行、再真实推送，并核对厂商控制台结果。
 
@@ -284,6 +284,10 @@ openssl s_client -servername cdn.example.com -connect cdn.example.com:443 </dev/
 - [DescribeCdnDomainDetail](https://help.aliyun.com/zh/cdn/developer-reference/api-cdn-2018-05-10-describecdndomaindetail)
 - [SetCdnDomainSSLCertificate](https://help.aliyun.com/zh/cdn/developer-reference/api-cdn-2018-05-10-setcdndomainsslcertificate)
 
+### Cloudflare CDN
+
+为 API Token 授予 Zone 级 `SSL and Certificates` 权限：试运行需要 Read，真实推送需要 Edit。Token 限定到目标 Zone；不需要 Zone:Read 或任何 Account 权限。官方参考：[创建自定义证书](https://developers.cloudflare.com/api/ssl/custom-certificates/methods/create/)
+
 ### 腾讯云 CDN
 
 | 动作 | 读写 | 用途 |
@@ -312,39 +316,6 @@ openssl s_client -servername cdn.example.com -connect cdn.example.com:443 </dev/
 ```
 
 官方参考：[CDN 控制台权限说明](https://cloud.tencent.com/document/product/228/41867)
-
-### 华为云 CDN
-
-| 动作 | 读写 | 用途 |
-| --- | --- | --- |
-| `cdn:configuration:queryDomainList` | 读 | 列出 CDN 域名。 |
-| `cdn:configuration:queryDomain` | 读 | 读取单个域名配置。 |
-| `cdn:configuration:queryDomains` | 读 | 读取多个域名配置。 |
-| `cdn:configuration:ModifyHttpsConf` | 写 | 更新 HTTPS 证书配置。 |
-
-自定义 IAM 策略骨架：
-
-```json
-{
-  "Version": "1.1",
-  "Statement": [
-    {
-      "Effect": "Allow",
-      "Action": [
-        "cdn:configuration:queryDomainList",
-        "cdn:configuration:queryDomain",
-        "cdn:configuration:queryDomains",
-        "cdn:configuration:ModifyHttpsConf"
-      ],
-      "Resource": [
-        "cdn:*:*:*:domain/*"
-      ]
-    }
-  ]
-}
-```
-
-官方策略参考：[CDN 策略授权](https://support.huaweicloud.com/api-cdn/cdn_02_0122.html)
 
 ### 百度智能云 CDN
 
@@ -421,10 +392,6 @@ ACL 示例：
 
 UCloud 存在 IAM 和 AccessKey 授权模型，但公开的 UCDN 文档没有列出本插件所调用接口（`GetUcdnDomainInfoList`、`AddCertificate`、`UpdateUcdnDomainHttpsConfigV2`）的 IAM Action 名与策略语法。确切的最小权限策略未能从官方文档确认。请使用专用的最小权限子账号，并在部署前于 UCloud 控制台确认其 UCDN 权限。官方参考：[GetUcdnDomainInfoList](https://docs.ucloud.cn/api/ucdn-api/get_ucdn_domain_info_list)
 
-### Cloudflare CDN
-
-为 API Token 授予 Zone 级 `SSL and Certificates` 权限：试运行需要 Read，真实推送需要 Edit。Token 限定到目标 Zone；不需要 Zone:Read 或任何 Account 权限。官方参考：[创建自定义证书](https://developers.cloudflare.com/api/ssl/custom-certificates/methods/create/)
-
 ### Bunny CDN
 
 创建 scoped API Key，授予 `PullZone.Read` 和 `PullZone.Update`，并把资源限定到目标 Pull Zone。账号级 API Key 权限过宽，不满足最小权限。官方参考：[Scoped API keys](https://bunny.net/docs/api-reference/scoped-api-keys)
@@ -432,6 +399,39 @@ UCloud 存在 IAM 和 AccessKey 授权模型，但公开的 UCDN 文档没有列
 ### Fastly CDN
 
 写操作使用带 `tls_admin` 角色的 Token，只读试运行可用 `tls_viewer`；也可使用带 `tls_access:true` 的单角色 Token。Token scope 写为 `global`、只读为 `global:read`；不存在 `tls:read` 或 `tls:write`。官方参考：[User API tokens](https://www.fastly.com/documentation/reference/api/auth-tokens/user/) 和 [Automation Tokens](https://www.fastly.com/documentation/reference/api/auth-tokens/automation/)
+
+### 华为云 CDN
+
+| 动作 | 读写 | 用途 |
+| --- | --- | --- |
+| `cdn:configuration:queryDomainList` | 读 | 列出 CDN 域名。 |
+| `cdn:configuration:queryDomain` | 读 | 读取单个域名配置。 |
+| `cdn:configuration:queryDomains` | 读 | 读取多个域名配置。 |
+| `cdn:configuration:ModifyHttpsConf` | 写 | 更新 HTTPS 证书配置。 |
+
+自定义 IAM 策略骨架：
+
+```json
+{
+  "Version": "1.1",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": [
+        "cdn:configuration:queryDomainList",
+        "cdn:configuration:queryDomain",
+        "cdn:configuration:queryDomains",
+        "cdn:configuration:ModifyHttpsConf"
+      ],
+      "Resource": [
+        "cdn:*:*:*:domain/*"
+      ]
+    }
+  ]
+}
+```
+
+官方策略参考：[CDN 策略授权](https://support.huaweicloud.com/api-cdn/cdn_02_0122.html)
 
 ## 构建
 

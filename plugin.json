@@ -201,6 +201,36 @@
         }
       },
       {
+        "code": "cloudflare-cdn",
+        "name": "Cloudflare CDN",
+        "configuration": {
+          "fields": [
+            {
+              "key": "api_token",
+              "type": "text",
+              "display_name": "API Token",
+              "help_text": "Cloudflare API Token used to manage Zone custom certificates.",
+              "required": true,
+              "secret": true
+            },
+            {
+              "key": "zone_id",
+              "type": "text",
+              "display_name": "Zone ID",
+              "help_text": "Zone ID that owns the domains; find it on the Cloudflare dashboard overview page.",
+              "required": true
+            },
+            {
+              "key": "cdn_domain",
+              "type": "list",
+              "display_name": "CDN domains",
+              "help_text": "Each entry is one domain. Exact hostnames and *.example.com wildcards are accepted; wildcard support depends on the target type. IP addresses are not accepted.",
+              "required": true
+            }
+          ]
+        }
+      },
+      {
         "code": "tencent-cdn",
         "name": "Tencent Cloud CDN",
         "configuration": {
@@ -220,44 +250,6 @@
               "help_text": "Stored encrypted by Nginx UI; the interface only shows a masked value.",
               "required": true,
               "secret": true
-            },
-            {
-              "key": "cdn_domain",
-              "type": "list",
-              "display_name": "CDN domains",
-              "help_text": "Each entry is one domain. Exact hostnames and *.example.com wildcards are accepted; wildcard support depends on the target type. IP addresses are not accepted.",
-              "required": true
-            }
-          ]
-        }
-      },
-      {
-        "code": "huawei-cdn",
-        "name": "Huawei Cloud CDN",
-        "configuration": {
-          "fields": [
-            {
-              "key": "access_key_id",
-              "type": "text",
-              "display_name": "AccessKey ID",
-              "help_text": "Huawei Cloud AccessKey ID. Use a sub-account with only the required permissions.",
-              "required": true,
-              "secret": true
-            },
-            {
-              "key": "access_key_secret",
-              "type": "text",
-              "display_name": "AccessKey Secret",
-              "help_text": "Stored encrypted by Nginx UI; the interface only shows a masked value.",
-              "required": true,
-              "secret": true
-            },
-            {
-              "key": "enterprise_project_id",
-              "type": "text",
-              "display_name": "Enterprise project ID",
-              "help_text": "Optional. When set, requests include the enterprise_project_id parameter.",
-              "required": false
             },
             {
               "key": "cdn_domain",
@@ -401,36 +393,6 @@
         }
       },
       {
-        "code": "cloudflare-cdn",
-        "name": "Cloudflare CDN",
-        "configuration": {
-          "fields": [
-            {
-              "key": "api_token",
-              "type": "text",
-              "display_name": "API Token",
-              "help_text": "Cloudflare API Token used to manage Zone custom certificates.",
-              "required": true,
-              "secret": true
-            },
-            {
-              "key": "zone_id",
-              "type": "text",
-              "display_name": "Zone ID",
-              "help_text": "Zone ID that owns the domains; find it on the Cloudflare dashboard overview page.",
-              "required": true
-            },
-            {
-              "key": "cdn_domain",
-              "type": "list",
-              "display_name": "CDN domains",
-              "help_text": "Each entry is one domain. Exact hostnames and *.example.com wildcards are accepted; wildcard support depends on the target type. IP addresses are not accepted.",
-              "required": true
-            }
-          ]
-        }
-      },
-      {
         "code": "bunny-cdn",
         "name": "Bunny CDN",
         "configuration": {
@@ -478,6 +440,44 @@
               "type": "text",
               "display_name": "TLS Configuration ID",
               "help_text": "Optional; leave empty to use the default Fastly TLS configuration.",
+              "required": false
+            },
+            {
+              "key": "cdn_domain",
+              "type": "list",
+              "display_name": "CDN domains",
+              "help_text": "Each entry is one domain. Exact hostnames and *.example.com wildcards are accepted; wildcard support depends on the target type. IP addresses are not accepted.",
+              "required": true
+            }
+          ]
+        }
+      },
+      {
+        "code": "huawei-cdn",
+        "name": "Huawei Cloud CDN",
+        "configuration": {
+          "fields": [
+            {
+              "key": "access_key_id",
+              "type": "text",
+              "display_name": "AccessKey ID",
+              "help_text": "Huawei Cloud AccessKey ID. Use a sub-account with only the required permissions.",
+              "required": true,
+              "secret": true
+            },
+            {
+              "key": "access_key_secret",
+              "type": "text",
+              "display_name": "AccessKey Secret",
+              "help_text": "Stored encrypted by Nginx UI; the interface only shows a masked value.",
+              "required": true,
+              "secret": true
+            },
+            {
+              "key": "enterprise_project_id",
+              "type": "text",
+              "display_name": "Enterprise project ID",
+              "help_text": "Optional. When set, requests include the enterprise_project_id parameter.",
               "required": false
             },
             {
