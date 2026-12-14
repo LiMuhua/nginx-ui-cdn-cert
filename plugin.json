@@ -2,12 +2,12 @@
   "$schema": "https://raw.githubusercontent.com/nginxui/plugin-spec/main/schema/plugin.schema.json",
   "id": "io.github.limuhua.cdn-cert",
   "name": "CDN Certificate Deploy",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Provides CDN synchronization for certificate deployment, supporting Aliyun, Tencent Cloud, Huawei Cloud, Baidu AI Cloud, Volcengine, Qiniu, UCloud, Cloudflare, Bunny, and Fastly.",
   "author": "LiMuhua",
   "icon_path": "webapp/icon.png",
   "api_version": 1,
-  "min_nginx_ui_version": "3.0.0",
+  "min_nginx_ui_version": "3.1.0",
   "i18n": {
     "zh_CN": {
       "name": "CDN 证书部署",
@@ -122,6 +122,9 @@
       }
     }
   },
+  "content": {
+    "locales": "locales"
+  },
   "server": {
     "executables": {
       "linux-amd64": "dist/linux-amd64/cdn-cert",
@@ -161,14 +164,14 @@
     "targets": [
       {
         "code": "aliyun-cdn",
-        "name": "阿里云 CDN",
+        "name": "Aliyun CDN",
         "configuration": {
           "fields": [
             {
               "key": "access_key_id",
               "type": "text",
               "display_name": "AccessKey ID",
-              "help_text": "阿里云 AccessKey ID。建议使用仅具所需权限的子账号。",
+              "help_text": "Aliyun AccessKey ID. Use a RAM user with only the required permissions.",
               "required": true,
               "secret": true
             },
@@ -176,22 +179,22 @@
               "key": "access_key_secret",
               "type": "text",
               "display_name": "AccessKey Secret",
-              "help_text": "由 Nginx UI 加密存储，界面仅掩码显示。",
+              "help_text": "Stored encrypted by Nginx UI; the interface only shows a masked value.",
               "required": true,
               "secret": true
             },
             {
               "key": "cdn_domain",
-              "type": "textarea",
-              "display_name": "加速域名",
-              "help_text": "每行一个，或用逗号、分号、空格分隔；支持精确域名或 *.example.com 通配符，通配符能力取决于目标类型；不接受 IP 地址。",
+              "type": "list",
+              "display_name": "CDN domains",
+              "help_text": "Each entry is one domain. Exact hostnames and *.example.com wildcards are accepted; wildcard support depends on the target type. IP addresses are not accepted.",
               "required": true
             },
             {
               "key": "cert_region",
               "type": "text",
-              "display_name": "证书区域",
-              "help_text": "可选；留空使用默认区域。",
+              "display_name": "Certificate region",
+              "help_text": "Optional; leave empty to use the default region.",
               "required": false
             }
           ]
@@ -199,14 +202,14 @@
       },
       {
         "code": "tencent-cdn",
-        "name": "腾讯云 CDN",
+        "name": "Tencent Cloud CDN",
         "configuration": {
           "fields": [
             {
               "key": "secret_id",
               "type": "text",
               "display_name": "Secret ID",
-              "help_text": "腾讯云 API Secret ID。建议使用仅具所需权限的子账号。",
+              "help_text": "Tencent Cloud API Secret ID. Use a sub-account with only the required permissions.",
               "required": true,
               "secret": true
             },
@@ -214,15 +217,15 @@
               "key": "secret_key",
               "type": "text",
               "display_name": "Secret Key",
-              "help_text": "由 Nginx UI 加密存储，界面仅掩码显示。",
+              "help_text": "Stored encrypted by Nginx UI; the interface only shows a masked value.",
               "required": true,
               "secret": true
             },
             {
               "key": "cdn_domain",
-              "type": "textarea",
-              "display_name": "加速域名",
-              "help_text": "每行一个，或用逗号、分号、空格分隔；支持精确域名或 *.example.com 通配符，通配符能力取决于目标类型；不接受 IP 地址。",
+              "type": "list",
+              "display_name": "CDN domains",
+              "help_text": "Each entry is one domain. Exact hostnames and *.example.com wildcards are accepted; wildcard support depends on the target type. IP addresses are not accepted.",
               "required": true
             }
           ]
@@ -230,14 +233,14 @@
       },
       {
         "code": "huawei-cdn",
-        "name": "华为云 CDN",
+        "name": "Huawei Cloud CDN",
         "configuration": {
           "fields": [
             {
               "key": "access_key_id",
               "type": "text",
               "display_name": "AccessKey ID",
-              "help_text": "华为云 AccessKey ID。建议使用仅具所需权限的子账号。",
+              "help_text": "Huawei Cloud AccessKey ID. Use a sub-account with only the required permissions.",
               "required": true,
               "secret": true
             },
@@ -245,22 +248,22 @@
               "key": "access_key_secret",
               "type": "text",
               "display_name": "AccessKey Secret",
-              "help_text": "由 Nginx UI 加密存储，界面仅掩码显示。",
+              "help_text": "Stored encrypted by Nginx UI; the interface only shows a masked value.",
               "required": true,
               "secret": true
             },
             {
               "key": "enterprise_project_id",
               "type": "text",
-              "display_name": "企业项目 ID",
-              "help_text": "可选。填写后，请求会携带 enterprise_project_id 参数。",
+              "display_name": "Enterprise project ID",
+              "help_text": "Optional. When set, requests include the enterprise_project_id parameter.",
               "required": false
             },
             {
               "key": "cdn_domain",
-              "type": "textarea",
-              "display_name": "加速域名",
-              "help_text": "每行一个，或用逗号、分号、空格分隔；支持精确域名或 *.example.com 通配符，通配符能力取决于目标类型；不接受 IP 地址。",
+              "type": "list",
+              "display_name": "CDN domains",
+              "help_text": "Each entry is one domain. Exact hostnames and *.example.com wildcards are accepted; wildcard support depends on the target type. IP addresses are not accepted.",
               "required": true
             }
           ]
@@ -268,14 +271,14 @@
       },
       {
         "code": "baidu-cdn",
-        "name": "百度智能云 CDN",
+        "name": "Baidu AI Cloud CDN",
         "configuration": {
           "fields": [
             {
               "key": "access_key_id",
               "type": "text",
               "display_name": "AccessKey ID",
-              "help_text": "百度智能云 AccessKey ID。建议使用仅具所需权限的子账号。",
+              "help_text": "Baidu AI Cloud AccessKey ID. Use a sub-account with only the required permissions.",
               "required": true,
               "secret": true
             },
@@ -283,15 +286,15 @@
               "key": "secret_access_key",
               "type": "text",
               "display_name": "Secret Access Key",
-              "help_text": "由 Nginx UI 加密存储，界面仅掩码显示。",
+              "help_text": "Stored encrypted by Nginx UI; the interface only shows a masked value.",
               "required": true,
               "secret": true
             },
             {
               "key": "cdn_domain",
-              "type": "textarea",
-              "display_name": "加速域名",
-              "help_text": "每行一个，或用逗号、分号、空格分隔；支持精确域名或 *.example.com 通配符，通配符能力取决于目标类型；不接受 IP 地址。",
+              "type": "list",
+              "display_name": "CDN domains",
+              "help_text": "Each entry is one domain. Exact hostnames and *.example.com wildcards are accepted; wildcard support depends on the target type. IP addresses are not accepted.",
               "required": true
             }
           ]
@@ -299,14 +302,14 @@
       },
       {
         "code": "volcengine-cdn",
-        "name": "火山引擎 CDN",
+        "name": "Volcengine CDN",
         "configuration": {
           "fields": [
             {
               "key": "access_key_id",
               "type": "text",
               "display_name": "AccessKey ID",
-              "help_text": "火山引擎 AccessKey ID。建议使用仅具所需权限的子账号。",
+              "help_text": "Volcengine AccessKey ID. Use a sub-account with only the required permissions.",
               "required": true,
               "secret": true
             },
@@ -314,15 +317,15 @@
               "key": "secret_access_key",
               "type": "text",
               "display_name": "Secret Access Key",
-              "help_text": "由 Nginx UI 加密存储，界面仅掩码显示。",
+              "help_text": "Stored encrypted by Nginx UI; the interface only shows a masked value.",
               "required": true,
               "secret": true
             },
             {
               "key": "cdn_domain",
-              "type": "textarea",
-              "display_name": "加速域名",
-              "help_text": "每行一个，或用逗号、分号、空格分隔；支持精确域名或 *.example.com 通配符，通配符能力取决于目标类型；不接受 IP 地址。",
+              "type": "list",
+              "display_name": "CDN domains",
+              "help_text": "Each entry is one domain. Exact hostnames and *.example.com wildcards are accepted; wildcard support depends on the target type. IP addresses are not accepted.",
               "required": true
             }
           ]
@@ -330,14 +333,14 @@
       },
       {
         "code": "qiniu-cdn",
-        "name": "七牛云 CDN",
+        "name": "Qiniu CDN",
         "configuration": {
           "fields": [
             {
               "key": "access_key",
               "type": "text",
               "display_name": "Access Key",
-              "help_text": "七牛云 Access Key。建议使用仅具所需权限的子账号。",
+              "help_text": "Qiniu Access Key. Use a sub-account with only the required permissions.",
               "required": true,
               "secret": true
             },
@@ -345,15 +348,15 @@
               "key": "secret_key",
               "type": "text",
               "display_name": "Secret Key",
-              "help_text": "由 Nginx UI 加密存储，界面仅掩码显示。",
+              "help_text": "Stored encrypted by Nginx UI; the interface only shows a masked value.",
               "required": true,
               "secret": true
             },
             {
               "key": "cdn_domain",
-              "type": "textarea",
-              "display_name": "加速域名",
-              "help_text": "每行一个，或用逗号、分号、空格分隔；支持精确域名或 *.example.com 通配符，通配符能力取决于目标类型；不接受 IP 地址。",
+              "type": "list",
+              "display_name": "CDN domains",
+              "help_text": "Each entry is one domain. Exact hostnames and *.example.com wildcards are accepted; wildcard support depends on the target type. IP addresses are not accepted.",
               "required": true
             }
           ]
@@ -367,31 +370,31 @@
             {
               "key": "public_key",
               "type": "text",
-              "display_name": "API 公钥",
-              "help_text": "UCloud API 公钥（AccessKey ID）。建议使用仅具所需权限的子账号。",
+              "display_name": "API public key",
+              "help_text": "UCloud API public key (AccessKey ID). Use a sub-account with only the required permissions.",
               "required": true,
               "secret": true
             },
             {
               "key": "private_key",
               "type": "text",
-              "display_name": "API 私钥",
-              "help_text": "UCloud API 私钥（AccessKey Secret）；由 Nginx UI 加密存储，界面仅掩码显示。",
+              "display_name": "API private key",
+              "help_text": "UCloud API private key (AccessKey Secret); stored encrypted by Nginx UI and only shown masked.",
               "required": true,
               "secret": true
             },
             {
               "key": "project_id",
               "type": "text",
-              "display_name": "项目 ID",
-              "help_text": "可选；留空使用默认项目。",
+              "display_name": "Project ID",
+              "help_text": "Optional; leave empty to use the default project.",
               "required": false
             },
             {
               "key": "cdn_domain",
-              "type": "textarea",
-              "display_name": "加速域名",
-              "help_text": "每行一个，或用逗号、分号、空格分隔；支持精确域名或 *.example.com 通配符，通配符能力取决于目标类型；不接受 IP 地址。",
+              "type": "list",
+              "display_name": "CDN domains",
+              "help_text": "Each entry is one domain. Exact hostnames and *.example.com wildcards are accepted; wildcard support depends on the target type. IP addresses are not accepted.",
               "required": true
             }
           ]
@@ -406,7 +409,7 @@
               "key": "api_token",
               "type": "text",
               "display_name": "API Token",
-              "help_text": "Cloudflare API Token，用于管理 Zone 自定义证书。",
+              "help_text": "Cloudflare API Token used to manage Zone custom certificates.",
               "required": true,
               "secret": true
             },
@@ -414,14 +417,14 @@
               "key": "zone_id",
               "type": "text",
               "display_name": "Zone ID",
-              "help_text": "域名所在 Zone ID，可在 Cloudflare 控制台概览页查看。",
+              "help_text": "Zone ID that owns the domains; find it on the Cloudflare dashboard overview page.",
               "required": true
             },
             {
               "key": "cdn_domain",
-              "type": "textarea",
-              "display_name": "加速域名",
-              "help_text": "每行一个，或用逗号、分号、空格分隔；支持精确域名或 *.example.com 通配符，通配符能力取决于目标类型；不接受 IP 地址。",
+              "type": "list",
+              "display_name": "CDN domains",
+              "help_text": "Each entry is one domain. Exact hostnames and *.example.com wildcards are accepted; wildcard support depends on the target type. IP addresses are not accepted.",
               "required": true
             }
           ]
@@ -436,7 +439,7 @@
               "key": "api_key",
               "type": "text",
               "display_name": "API Key",
-              "help_text": "Bunny CDN 账号 API Key。",
+              "help_text": "Bunny CDN account API Key.",
               "required": true,
               "secret": true
             },
@@ -444,14 +447,14 @@
               "key": "pull_zone_id",
               "type": "text",
               "display_name": "Pull Zone ID",
-              "help_text": "Bunny CDN 控制台 Pull Zone 页面显示的数字 ID。",
+              "help_text": "Numeric Pull Zone ID shown on the Bunny CDN Pull Zone page.",
               "required": true
             },
             {
               "key": "cdn_domain",
-              "type": "textarea",
-              "display_name": "加速域名",
-              "help_text": "每行一个，或用逗号、分号、空格分隔；支持精确域名或 *.example.com 通配符，通配符能力取决于目标类型；不接受 IP 地址。",
+              "type": "list",
+              "display_name": "CDN domains",
+              "help_text": "Each entry is one domain. Exact hostnames and *.example.com wildcards are accepted; wildcard support depends on the target type. IP addresses are not accepted.",
               "required": true
             }
           ]
@@ -466,7 +469,7 @@
               "key": "api_token",
               "type": "text",
               "display_name": "API Token",
-              "help_text": "Fastly API Token，用于管理 TLS 证书。",
+              "help_text": "Fastly API Token used to manage TLS certificates.",
               "required": true,
               "secret": true
             },
@@ -474,14 +477,14 @@
               "key": "tls_configuration_id",
               "type": "text",
               "display_name": "TLS Configuration ID",
-              "help_text": "可选；留空使用 Fastly 默认 TLS 配置。",
+              "help_text": "Optional; leave empty to use the default Fastly TLS configuration.",
               "required": false
             },
             {
               "key": "cdn_domain",
-              "type": "textarea",
-              "display_name": "加速域名",
-              "help_text": "每行一个，或用逗号、分号、空格分隔；支持精确域名或 *.example.com 通配符，通配符能力取决于目标类型；不接受 IP 地址。",
+              "type": "list",
+              "display_name": "CDN domains",
+              "help_text": "Each entry is one domain. Exact hostnames and *.example.com wildcards are accepted; wildcard support depends on the target type. IP addresses are not accepted.",
               "required": true
             }
           ]

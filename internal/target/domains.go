@@ -3,10 +3,12 @@
 package target
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
 	"strings"
+	"unicode/utf8"
 
 	sdk "github.com/nginxui/plugin-sdk-go"
 )
@@ -23,11 +25,12 @@ const (
 	MaxCDNDomains = 100
 )
 
-// ParseDomains splits a target's line breaks, English/Chinese commas,
-// semicolons, ideographic commas, spaces and tabs. Domains are normalized,
-// de-duplicated in first-seen order, and validated as a 1-100 entry hostname
-// list. Errors name the entry and total but never echo the value. Wildcards
-// are rejected because not every target can expand them.
+// ParseDomains accepts either a JSON array of strings produced by the host
+// list control or a legacy textarea value split on line breaks, English/Chinese
+// commas, semicolons, ideographic commas, spaces and tabs. Domains are
+// normalized, de-duplicated in first-seen order, and validated as a 1-100
+// entry hostname list. Errors name the entry and total but never echo the
+// value. Wildcards are rejected because not every target can expand them.
 func ParseDomains(raw string) ([]string, error) {
 	return parseDomains(raw, false)
 }
@@ -42,13 +45,22 @@ func ParseDomainsAllowWildcards(raw string) ([]string, error) {
 }
 
 func parseDomains(raw string, allowWildcards bool) ([]string, error) {
-	parts := strings.FieldsFunc(raw, func(r rune) bool {
-		switch r {
-		case '\n', '\r', ',', ';', ' ', '\t', '，', '；', '、':
-			return true
+	var parts []string
+	if strings.HasPrefix(strings.TrimSpace(raw), "[") {
+		var err error
+		parts, err = parseJSONDomainArray(raw)
+		if err != nil {
+			return nil, err
 		}
-		return false
-	})
+	} else {
+		parts = strings.FieldsFunc(raw, func(r rune) bool {
+			switch r {
+			case '\n', '\r', ',', ';', ' ', '\t', '，', '；', '、':
+				return true
+			}
+			return false
+		})
+	}
 
 	seen := make(map[string]struct{}, len(parts))
 	domains := make([]string, 0, len(parts))
@@ -84,6 +96,22 @@ func parseDomains(raw string, allowWildcards bool) ([]string, error) {
 		}
 	}
 	return domains, nil
+}
+
+// parseJSONDomainArray decodes the host list control value into raw entries.
+// It rejects invalid UTF-8, malformed JSON and non-string elements, and never
+// includes the rejected value or the decoder detail in the error.
+func parseJSONDomainArray(raw string) ([]string, error) {
+	if !utf8.ValidString(raw) {
+		return nil, sdk.InvalidConfig(FieldCDNDomain,
+			"CDN domain list must be a valid UTF-8 JSON array of strings")
+	}
+	var values []string
+	if err := json.Unmarshal([]byte(raw), &values); err != nil {
+		return nil, sdk.InvalidConfig(FieldCDNDomain,
+			"CDN domain list must be a JSON array of strings")
+	}
+	return values, nil
 }
 
 // validateCDNDomainAllowWildcards accepts exactly "*.base" wildcards and
