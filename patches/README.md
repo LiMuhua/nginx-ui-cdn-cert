@@ -1,6 +1,8 @@
-# Nginx UI 3.0.9 plugin toast patch
+# Nginx UI 3.0.9 plugin toast patch (historical)
 
-This directory contains a host-side patch for Nginx UI 3.0.9. It is not part of the plugin package; plugin packaging only includes `plugin.json`, both README files, `LICENSE`, and `dist/`.
+This directory contains a host-side patch for Nginx UI v3.0.9 only. It is not part of the plugin package.
+
+Status: superseded. Nginx UI 3.1.0+ includes the fix, and plugin 1.1.0 requires Nginx UI >= 3.1.0, so current installations do not need this patch. Keep the patch only for upgrading or reproducing v3.0.9.
 
 ## Purpose
 
@@ -8,7 +10,7 @@ When a plugin `deploy.validate` call fails on save, the detailed plugin error is
 
 The patch changes `useMessageDedupe.error` in `app/src/lib/http/error.ts` to use the static `message` instance from `antdv-next` instead of `useGlobalApp().message`. Both messages then share one message holder and stack instead of replacing each other.
 
-The patch is a host-side fix. Installing or updating the plugin does not apply it.
+The patch is a host-side fix. Installing or updating the plugin does not apply it, and applying it to 3.1.0+ is not supported.
 
 ## Apply
 
@@ -25,7 +27,7 @@ The patch touches one file:
 app/src/lib/http/error.ts
 ```
 
-It is generated against the upstream `v3.0.9` tag. A different Nginx UI version may need the change rebased.
+It is generated against the upstream `v3.0.9` tag. Only apply it to that tag; 3.1.0+ already fixes the toast behavior.
 
 ## Build
 

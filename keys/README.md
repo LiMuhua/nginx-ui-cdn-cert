@@ -58,7 +58,15 @@ nginx-ui plugin key certify \
 KEY_DIR=/path/outside/repo SIGNER_DIR=/path/outside/repo bash scripts/sign.sh
 ```
 
-`KEY_DIR` 必须在仓库外（脚本会解析 symlink 后比较，仓库内路径直接拒绝）。输出为 `release/signed/io.github.limuhua.cdn-cert-<version>.tar.gz` 和同名 `.sha256`，basename 与 manifest 一致。未签名包 17 个条目：`plugin.json`、`README.md`、`README.en.md`、`LICENSE`、`keys/primary.pub`、`keys/README.md`、`webapp/` 目录、`webapp/icon.png`、`dist/` 目录，以及 4 个平台目录和对应二进制文件。签名包共 22 个条目：未签名 17 个，加 `keys/` 目录条目、`plugin.signer`、`plugin.signer.minisig`、`plugin.sums`、`plugin.sums.minisig`。`keys/primary.pub` 与 `keys/README.md` 会随包发布，包内没有私钥。签名包 `plugin lint` 只有 1 个社区签名 warning（尚未进入官方 catalog），0 error；不会再有 package-file-name warning。
+`KEY_DIR` 必须在仓库外（脚本会解析 symlink 后比较，仓库内路径直接拒绝）。输出为 `release/signed/io.github.limuhua.cdn-cert-<version>.tar.gz` 和同名 `.sha256`，basename 与 manifest 一致。
+
+当前 `1.1.0` 只发布签名包：
+
+- 未签名中间包（仅签名输入，不发布）共 32 个条目：基础载荷 17 个（`plugin.json`、`README.md`、`README.en.md`、`LICENSE`、`keys/primary.pub`、`keys/README.md`、`webapp/` 目录、`webapp/icon.png`、`dist/` 目录，以及 4 个平台目录和对应二进制文件），加 `locales/` 目录和 14 个 PO 文件。
+- 签名包共 37 个条目：未签名中间包 32 个，加 `keys/` 目录条目、`plugin.signer`、`plugin.signer.minisig`、`plugin.sums`、`plugin.sums.minisig`。
+- `plugin.sums` 共 27 行：11 个载荷普通文件 + 14 个 PO，再加 `plugin.signer` 和 `plugin.signer.minisig`。
+
+`keys/primary.pub` 与 `keys/README.md` 会随包发布，包内没有私钥。签名包 `plugin lint` 仍有社区签名 warning（尚未进入官方 catalog），0 error。旧 `1.0.0` 包保留可用：未签名 17 条、签名 22 条（`plugin.sums` 13 行），仅作回退，不含 `locales/`。
 
 ## 安全要求
 

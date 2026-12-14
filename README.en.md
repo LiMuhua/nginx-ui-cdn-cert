@@ -4,16 +4,20 @@
 
 CDN certificate deployment plugin for Nginx UI. Through the `cert.deploy` capability, Nginx UI hands the certificate, private key, and certificate chain to the plugin, which pushes them to the accelerated domains of the selected CDN provider.
 
+Current version `1.1.0` ships signed packages only and requires Nginx UI ≥ 3.1.0.
+
 ## Features
 
 - `cert.deploy` integration: Nginx UI starts the plugin process and calls `deploy.push` when a bound certificate is issued, renewed, or deployed manually.
 - 10 deployment targets: Aliyun, Tencent Cloud, Huawei Cloud, Baidu AI Cloud, Volcengine, Qiniu, UCloud, Cloudflare, Bunny, and Fastly CDN.
-- 1–100 domain entries per target, separated by newlines, commas, semicolons, ideographic commas, spaces, or tabs; entries are lowercased and deduplicated.
+- 1–100 domain entries per target. All 10 `cdn_domain` fields use the host `list` control and store the value as a JSON array; legacy textarea values with separators still parse, and entries are lowercased and deduplicated.
 - Aliyun CDN wildcard entries: an entry may use one leading `*.` label. Before deployment the plugin lists the account's CDN domains with `DescribeUserDomains`, expands the entry to the matching normal-status domains, and updates each domain. Success messages and logs report the actual expanded count N.
-- Pre-push validation that the certificate and private key match and that the leaf certificate DNS SAN covers every expanded domain.
+- Save-time SAN validation: when the target is bound to a specific certificate (`cert_id != 0`) and the host provides certificate context, `deploy.validate` checks that the certificate SAN covers the configured domains; no network access and no private-key check. Skipped when `cert_id = 0` or no context is provided.
+- Push-time validation still proves that the certificate and private key match and that the leaf certificate DNS SAN covers every actual domain (Aliyun wildcards are expanded first).
 - Dry run: calls read-only APIs to verify credentials and domains without writing any CDN configuration.
 - Idempotent retry: a retry pushes the whole domain list again; domains already using the same certificate still return success.
 - Certificate, private key, and credentials are handled only in the deployment process memory; they are never written to disk or plugin KV storage.
+- UI text covers 15 languages (English msgid plus 14 non-English PO files); runtime validate/push messages remain English-only.
 
 ## Supported providers
 
@@ -34,33 +38,19 @@ Run a dry run on a test domain before a real push for every target, and verify t
 
 ## How it works
 
-1. When Nginx UI issues, renews, or manually deploys a certificate, it starts the plugin process according to the target binding and calls `deploy.push`.
-2. The plugin parses the target configuration. If an Aliyun wildcard entry is present, it first lists the account's CDN domains with `DescribeUserDomains` and expands the entry; an exact-only configuration skips this network call. It then validates that the certificate and private key match and that the certificate covers every expanded domain; this validation does not use the network.
-3. The provider adapter signs requests with its own protocol, calls the CDN API to upload the certificate, queries domain status, and binds the HTTPS configuration. A dry run calls only read-only query APIs; a real push writes.
-4. Domains are processed serially in the configured order; the first failure stops the run and later domains are not processed. Configuration and CDN-domain failures return `-32003` (`InvalidConfig`); network and provider 5xx failures return `-32000` (`Internal`); invalid or mismatched certificate/private-key material, or an unknown target, returns `-32602` (`InvalidParams`). A `-32003` error on `cdn_domain` includes `entry N of M` when the failure concerns a specific entry; an expansion over 100 domains reports only the produced count and the 100-domain limit.
-5. Nginx UI retries a failed automatic deployment after 30 seconds, 2 minutes, and 10 minutes; a manual on-demand deployment runs only once. A single CDN API request times out after 30 seconds, and one `deploy.push` call times out after 4 minutes, below the 5-minute wait in Nginx UI.
-6. Success and dry-run messages contain only domain counts, expiry time, provider public status, and RequestId. Error messages may additionally contain the invalid field name, `entry N of M`, and the sanitized provider error code or HTTP status. Messages and logs never contain domains, credentials, private keys, or certificate contents; logs go to stderr.
+1. When a deployment target is saved, the host calls `deploy.validate`. If the target is bound to a specific certificate (`cert_id != 0`), the host includes optional certificate context (name, SAN domains, certificate PEM, expiry date, but no private key); the plugin checks locally that the certificate SAN covers the configured domains, without network access and without inspecting the private key. `cert_id = 0` (bound to all certificates) or no host context skips this save-time SAN check.
+2. When Nginx UI issues, renews, or manually deploys a certificate, it starts the plugin process according to the target binding and calls `deploy.push`.
+3. The plugin parses the target configuration. If an Aliyun wildcard entry is present, it first lists the account's CDN domains with `DescribeUserDomains` and expands the entry; an exact-only configuration skips this network call. It then validates that the certificate and private key match and that the certificate covers every actual domain; this validation does not use the network.
+4. The provider adapter signs requests with its own protocol, calls the CDN API to upload the certificate, queries domain status, and binds the HTTPS configuration. A dry run calls only read-only query APIs; a real push writes.
+5. Domains are processed serially in the configured order; the first failure stops the run and later domains are not processed. Configuration and CDN-domain failures return `-32003` (`InvalidConfig`); network and provider 5xx failures return `-32000` (`Internal`); invalid or mismatched certificate/private-key material, or an unknown target, returns `-32602` (`InvalidParams`). A `-32003` error on `cdn_domain` includes `entry N of M` when the failure concerns a specific entry; an expansion over 100 domains reports only the produced count and the 100-domain limit.
+6. Nginx UI retries a failed automatic deployment after 30 seconds, 2 minutes, and 10 minutes; a manual on-demand deployment runs only once. A single CDN API request times out after 30 seconds, and one `deploy.push` call times out after 4 minutes, below the 5-minute wait in Nginx UI.
+7. Success and dry-run messages contain only domain counts, expiry time, provider public status, and RequestId. Error messages may additionally contain the invalid field name, `entry N of M`, and the sanitized provider error code or HTTP status. Messages and logs never contain domains, credentials, private keys, or certificate contents; logs go to stderr.
 
 ## Installation
 
-### Unsigned package (DeveloperMode required)
+`1.1.0` ships signed packages only; no unsigned package is provided. It requires Nginx UI ≥ 3.1.0 (`min_nginx_ui_version` in the manifest).
 
-Nginx UI rejects unsigned packages by default, so install them only on test or controlled instances:
-
-1. Open **Preferences > Plugins > Developer Mode**.
-2. Open **Plugins > Install plugin** and upload `io.github.limuhua.cdn-cert-1.0.0.tar.gz`.
-3. Review the permission list and approve `cert.deploy` and `network`.
-4. Enable the plugin after installation.
-
-The command line is also supported:
-
-```bash
-nginx-ui plugin install ./release/io.github.limuhua.cdn-cert-1.0.0.tar.gz --enable --approve-permissions
-```
-
-### Signed package (community trust)
-
-To install a signed package, first add the line starting with `RW` from `keys/primary.pub` to **Preferences > Plugins > Trusted Publishers**, or configure the `[plugin]` section of `app.ini`:
+First add the line starting with `RW` from `keys/primary.pub` to **Preferences > Plugins > Trusted Publishers**, or configure the `[plugin]` section of `app.ini`:
 
 ```ini
 [plugin]
@@ -71,28 +61,45 @@ AllowCommunityPlugins = true
 The signed package then installs as a trusted community publisher without DeveloperMode:
 
 ```bash
-nginx-ui plugin install ./release/signed/io.github.limuhua.cdn-cert-1.0.0.tar.gz --enable --approve-permissions
+nginx-ui plugin install ./release/signed/io.github.limuhua.cdn-cert-1.1.0.tar.gz --enable --approve-permissions
 ```
 
+In the UI, open **Plugins > Install plugin** and upload the same `release/signed/io.github.limuhua.cdn-cert-1.1.0.tar.gz`; review and approve `cert.deploy` and `network`, then enable the plugin.
+
 An invalid signature, such as a modified package, is always rejected; DeveloperMode does not accept it either.
+
+The old `1.0.0` packages remain in `release/` and `release/signed/` for rollback only: 17 entries unsigned, 22 entries signed (`plugin.sums` has 13 lines), without localization files, the `list` control, or save-time SAN validation. New releases no longer publish unsigned packages.
 
 ## Configuration
 
 ### Common domain rules
 
-`cdn_domain` is the only multi-line field. The exact-entry rules are the same for all 10 targets; wildcard entries are accepted only by Aliyun CDN:
+`cdn_domain` uses the host `list` control: each entry is one domain, and the stored value is a JSON array string. The exact-entry rules are the same for all 10 targets; wildcard entries are accepted only by Aliyun CDN:
 
-- Entries are split on newlines, carriage returns, ASCII comma `,`, semicolon `;`, space, tab, full-width comma `，`, full-width semicolon `；`, and ideographic comma `、`.
+- Add and remove entries in the **CDN domains** list; 1–100 entries are required; only hostnames are accepted, not IP literals.
+- Legacy textarea values still parse: after trimming surrounding whitespace, when the value does not start with `[`, entries are split on newlines, carriage returns, ASCII comma `,`, semicolon `;`, space, tab, full-width comma `，`, full-width semicolon `；`, and ideographic comma `、`; when it starts with `[`, it is parsed as a JSON array and not split on separators.
 - Entries are lowercased; leading and trailing whitespace and a trailing dot are removed; duplicate entries keep only their first position.
-- 1–100 entries are required; only hostnames are accepted, not IP literals.
 - Exact entries must be bare hostnames such as `cdn.example.com`; no scheme, path, port, wildcard, or brackets.
 - Only `aliyun-cdn` accepts wildcards, and only as one leading `*.` label in an entry, such as `*.example.com`. The base must be a legal bare hostname with at least two labels. Bare `*`, multiple wildcards, a wildcard in any other label, and a one-label base such as `*.com` are rejected. The other nine targets reject wildcard entries.
 - The Aliyun wildcard is expanded before deployment: the plugin calls `DescribeUserDomains` to list the account's CDN domains and replaces the entry with the matching hostnames. Only normal-status domains are returned; domains under review, review failed, or configuration failed are skipped until they are fixed in the console. A wildcard that matches no domain returns `-32003` with field `cdn_domain`.
 - Expansion must produce at most 100 actual domains. A configuration without any wildcard never calls `DescribeUserDomains` and keeps the exact-entry behavior unchanged.
-- Before a push, the leaf certificate DNS SAN must exactly match each expanded domain or be covered by a single-level wildcard. `*.example.com` covers `cdn.example.com`, but not bare `example.com` or `a.b.example.com`.
+- At push time, the leaf certificate DNS SAN must exactly match each actual domain or cover it with a single-level wildcard. `*.example.com` covers `cdn.example.com`, but not bare `example.com` or `a.b.example.com`.
 - When a per-domain push or dry-run call fails with a `cdn_domain` error, the plugin returns `-32003` and the message contains `entry N of M`; the domain value is not echoed. For an expanded wildcard, this per-domain failure counts entries in the expanded list (`expanded entry N of M`) and also names the original wildcard as `expanded from wildcard entry N of M`. A certificate SAN validation failure reports only `entry N of M` over the expanded list, and an expansion over 100 domains reports only the produced count and the 100-domain limit; neither names the original wildcard entry.
 
-The Nginx UI host renders a `textarea` with a fixed 4 rows, and the plugin manifest has no `rows` or dynamic list field type. This plugin therefore provides one multi-line text box and no per-row add/remove buttons. Enter the domains into that field using any of the separators above.
+### Save-time vs push-time SAN validation
+
+At save time:
+
+- Runs only when the target is bound to a specific certificate (`cert_id != 0`) and the host provides certificate context (name, SAN domains, certificate PEM, expiry date, no private key).
+- Exact entries must be covered by an exact leaf DNS SAN or by a single-level wildcard.
+- A configured `*.example.com` wildcard entry requires the certificate to contain the same `*.example.com` DNS SAN.
+- Validation is local: no network access, no private-key read, no certificate-chain check. The error field is `cdn_domain` and the save operation fails directly.
+- `cert_id = 0` (bound to all certificates) or no host context skips save-time SAN validation; required fields and domain format are still checked by the plugin.
+
+At push time:
+
+- Aliyun wildcards are expanded first; the certificate must pair with the private key and the leaf SAN must cover every actual domain.
+- Passing save-time validation does not guarantee a successful push: the push re-checks the key pair and the SAN against the final actual domains.
 
 ### Target credentials
 
@@ -141,11 +148,19 @@ Wildcard expansion uses the existing Aliyun endpoints. The plugin requests no ad
 
 All four executables are static binaries built with `CGO_ENABLED=0`, and their paths match `server.executables` in `plugin.json`. Nginx UI sets the executable bits when it installs the plugin package.
 
+## Localization
+
+Plugin text covers 15 languages: English as the source (msgid), plus 14 non-English translations: `zh_CN`, `zh_TW`, `fr_FR`, `es`, `de_DE`, `ru_RU`, `vi_VN`, `ko_KR`, `tr_TR`, `ar`, `uk_UA`, `ja_JP`, `pt_PT`, and `it_IT`.
+
+- The 14 translation files live in `locales/<locale>.po`; the manifest points at the directory with `content.locales = "locales"`.
+- Localization covers target names, field `display_name` / `help_text`, and the plugin name, description, and permission reasons in the manifest `i18n`; missing languages fall back to English.
+- Runtime messages remain English-only: validation, dry-run, and push messages returned by `deploy.validate` / `deploy.push`, and stderr logs, are English. The host keeps `host.i18n.locale` fixed at `en`, and RPC requests carry no user interface locale. This is a host limitation; the plugin cannot translate runtime messages per UI language.
+
 ## Quick start
 
 1. Select **Aliyun CDN** (the first entry in the default list) on the certificate deployment target page.
-2. Enter the Aliyun AccessKey ID, AccessKey Secret, and `cdn_domain`; for an international account, also set `cert_region=ap-southeast-1`.
-3. Save the target, then bind it to a certificate or to all certificates.
+2. Enter the Aliyun AccessKey ID and AccessKey Secret, and add domains one by one in the **CDN domains** list; for an international account, also set `cert_region=ap-southeast-1`.
+3. Select a specific certificate or "all certificates" on the target, then save. With a specific certificate, saving checks whether the certificate SAN covers the domains; `cert_id = 0` (all certificates) skips the save-time SAN check.
 4. Click **Dry run** first and confirm that the credentials work and that every domain is already added to Aliyun CDN.
 5. After the dry run passes, run a real push and confirm in the Aliyun CDN console that the HTTPS certificate has been updated.
 
@@ -155,7 +170,7 @@ The steps are the same for other targets; only the credential fields and target 
 
 ### Dry run
 
-A dry run calls only read-only APIs. On success it returns a message such as:
+A dry run calls only read-only APIs. On success it returns a message such as (runtime messages are English):
 
 ```text
 Dry run: Aliyun CDN credentials and 3 CDN domains verified; would upload the certificate (expires 2027-01-01T00:00:00Z) with SSL enabled; current SSL status is off; current domain status is online. No changes were made (RequestId: ...).
@@ -187,14 +202,17 @@ openssl s_client -servername cdn.example.com -connect cdn.example.com:443 </dev/
 | --- | --- |
 | `-32003` with a credential field such as `access_key_id`, `secret_id`, or `api_token` | The credential is empty, malformed, disabled, or the account lacks the required CDN permission. Check the key status and the least-privilege policy. |
 | `-32003` with a secret field such as `access_key_secret` | The secret is incorrect, or clock skew on the server breaks request signing. Verify the secret and keep the system time synchronized with NTP. |
-| `-32003` with field `cdn_domain` | The list is empty, longer than 100 entries, or an entry is invalid: an IP literal, scheme, path, wildcard on a target other than Aliyun, malformed Aliyun wildcard, or brackets. The domain may not be added to the CDN or may not have HTTPS enabled, or the leaf certificate SAN may not cover the entry. When the failure concerns a specific entry, the message includes `entry N of M` and does not echo the domain value. |
+| `-32003` with field `cdn_domain` (push or dry run) | The list is empty, longer than 100 entries, or an entry is invalid: an IP literal, scheme, path, wildcard on a target other than Aliyun, malformed Aliyun wildcard, or brackets. The domain may not be added to the CDN or may not have HTTPS enabled, or the leaf certificate SAN may not cover the entry. When the failure concerns a specific entry, the message includes `entry N of M` and does not echo the domain value. |
+| `-32003` with field `cdn_domain` when saving the target | The bound specific certificate SAN does not cover a domain, or a wildcard entry lacks the same wildcard SAN. Check the certificate SAN, or bind the target to all certificates (`cert_id = 0`). Save-time validation uses no network and does not inspect the private key. |
 | `-32003` with field `access_key_id` on an Aliyun wildcard target | The RAM policy lacks `cdn:DescribeUserDomains`, so wildcard expansion cannot list the account's domains. Add the action from Provider permissions. An exact-only domain list does not call this API and does not need the action. |
 | `-32003` with field `cdn_domain` on an Aliyun wildcard target | The wildcard matched no normal-status CDN domain, or expansion produced more than 100 actual domains. Check the base domain and account, reduce the wildcard scope, or wait until newly added domains reach normal status. A zero-match message names the wildcard entry and never echoes a domain; an over-limit message reports only the produced count and the 100-domain limit. |
 | An expected Aliyun domain is not covered by a wildcard | Domains under review, review failed, or configuration failed are not returned by `DescribeUserDomains`. Fix the domain status in the CDN console first, then run the deployment again. |
 | `-32003` with field `cert_region` | Aliyun CDN accepts only empty, `cn-hangzhou`, or `ap-southeast-1`; do not mix domestic and international endpoints. |
 | `-32000` | Network, proxy, rate limit, timeout, or provider internal error. The message may include the sanitized provider error code or HTTP status; timeout and cancellation messages carry no code or status. A single API request times out after 30 seconds, and one push times out after 4 minutes. Check outbound network access and proxy settings. |
 | `Invalid params` (`-32602`) | The certificate and private key do not match, the PEM is empty or unparsable, or the target type is not registered in the plugin. Reissue or reselect the certificate and retry. |
-| No CDN target appears in the UI | The plugin is not enabled, the `cert.deploy` permission is not approved, or the Nginx UI version is older than 3.0.0. |
+| No CDN target appears in the UI | The plugin is not enabled, the `cert.deploy` permission is not approved, or the Nginx UI version is older than 3.1.0 (`min_nginx_ui_version`). |
+| Saving fails with only "Failed to save data" | Nginx UI 3.0.9 lets the toast overwrite the plugin's detailed error; 3.1.0+ fixes it, so upgrade. Only 3.0.9 needs `patches/nginx-ui-3.0.9-plugin-toast.patch`. |
+| UI language changed but validation/push messages remain English | Known host limitation: `host.i18n.locale` is fixed at `en` and RPC carries no locale. Runtime plugin messages can only be English; functionality is unaffected. |
 | Cloudflare custom certificate fails | The Zone plan is not Business or Enterprise; upgrade the plan or use another target. |
 | Huawei `CDN.0414` | Huawei Cloud requires an RSA private key, and `CDN.0414` means the private key format is not RSA. Convert the key to RSA PEM and retry. Certificate-chain problems return other `CDN.04xx` codes; the plugin maps `CDN.0402`–`CDN.0414` uniformly to `-32602` (`InvalidParams`), so inspect the provider code in the message. |
 | Volcengine real push fails during certificate upload | CDN certificate hosting (`cdn_cert_hosting`) is not enabled for the account. Submit a support ticket to enable it, then retry; a dry run can pass because it does not upload. |
@@ -226,7 +244,8 @@ An exact-only domain list uses only `cdn:DescribeCdnDomainDetail` and `cdn:SetCd
 
 - Secrets are encrypted by Nginx UI; the plugin process uses the decrypted values in memory only and does not write them to disk, logs, or plugin KV storage.
 - `cert.deploy` gives the plugin access to the certificate private key. Restrict access to the Nginx UI configuration directory, backups, and the host.
-- Install plugins only from trusted sources, preferably signed packages.
+- The `deploy.validate` certificate context sent when saving a target contains only the certificate PEM and metadata, never the private key; the plugin reads only the SAN.
+- `1.1.0` ships signed packages only; install only packages signed by a trusted publisher and verify the trust anchor.
 
 ## Provider permissions
 
@@ -418,9 +437,11 @@ Use a token with the `tls_admin` role for writes or `tls_viewer` for read-only d
 
 Requirements:
 
-- Go >= 1.27.1 (required by plugin SDK `v0.1.2`).
+- Go >= 1.27.1 (required by the local SDK fork; `go.mod` uses `replace` to point at `third_party/plugin-sdk-go`).
 - bash, tar, and `sha256sum`; when `sha256sum` is unavailable on macOS, `scripts/pack.sh` falls back to `shasum -a 256`.
 - Network access for the first build to download Go modules; versions are locked in `go.mod` and `go.sum`.
+
+The SDK is a local fork in `third_party/plugin-sdk-go`: upstream `v0.1.2` has no certificate-context field in the `deploy.validate` protocol type, so gRPC decoding silently drops the host's certificate. When upstream adopts the field, remove the `replace` directive and switch back to upstream; the change list is in `third_party/README.md`.
 
 Build all four platforms:
 
@@ -445,14 +466,14 @@ Package:
 bash scripts/pack.sh
 ```
 
-The script reads `id` and `version` from `plugin.json`, assembles `package/` with `plugin.json`, `README.md`, `README.en.md`, `LICENSE`, `keys/primary.pub`, `keys/README.md`, `webapp/icon.png`, and `dist/` at the root, and produces:
+The script reads `id` and `version` from `plugin.json`, assembles `package/` with `plugin.json`, `README.md`, `README.en.md`, `LICENSE`, `keys/primary.pub`, `keys/README.md`, `webapp/icon.png`, `dist/`, and `locales/` at the root, and produces:
 
 ```text
-release/io.github.limuhua.cdn-cert-1.0.0.tar.gz
-release/io.github.limuhua.cdn-cert-1.0.0.tar.gz.sha256
+release/io.github.limuhua.cdn-cert-1.1.0.tar.gz
+release/io.github.limuhua.cdn-cert-1.1.0.tar.gz.sha256
 ```
 
-The tar archive uses an explicit file list and contains no `./` prefixes, absolute paths, `..`, symlinks, or hard links. It includes only the public `keys/primary.pub` and `keys/README.md`, never private keys or backups. The unsigned package contains 17 entries.
+The tar archive uses an explicit file list and contains no `./` prefixes, absolute paths, `..`, symlinks, or hard links. It includes only the public `keys/primary.pub` and `keys/README.md`, never private keys or backups. The unsigned intermediate package contains 32 entries (17 base payload + `locales/` directory + 14 PO files) and is used only as signing input; `1.1.0` does not publish an unsigned package.
 
 Sign:
 
@@ -463,11 +484,11 @@ KEY_DIR=/path/outside/repo SIGNER_DIR=/path/outside/repo bash scripts/sign.sh
 `KEY_DIR` must be outside the repository and contain `signing.key`; `SIGNER_DIR` defaults to `KEY_DIR` and must contain `plugin.signer` and `plugin.signer.minisig`. `scripts/sign.sh` first checks that the trusted comment of `plugin.signer.minisig` contains `signer:<id>` for the current manifest and fails on a mismatch; it then runs `nginx-ui plugin pack` to produce:
 
 ```text
-release/signed/io.github.limuhua.cdn-cert-1.0.0.tar.gz
-release/signed/io.github.limuhua.cdn-cert-1.0.0.tar.gz.sha256
+release/signed/io.github.limuhua.cdn-cert-1.1.0.tar.gz
+release/signed/io.github.limuhua.cdn-cert-1.1.0.tar.gz.sha256
 ```
 
-The signed package contains 22 entries: the unsigned payload plus the `keys/` directory entry, `plugin.signer`, `plugin.signer.minisig`, `plugin.sums`, and `plugin.sums.minisig`. `plugin.sums` lists every regular payload file plus `plugin.signer` and `plugin.signer.minisig`, so it grows from 11 to 13 lines. Private keys must be stored outside the repository and never committed or published; `keys/README.md` documents key certification, re-certification commands, and the `primary.pub` trust anchor. Set `NGINX_UI` to override the nginx-ui executable.
+The signed package contains 37 entries: the 32-entry unsigned intermediate package plus the `keys/` directory entry, `plugin.signer`, `plugin.signer.minisig`, `plugin.sums`, and `plugin.sums.minisig`. `plugin.sums` has 27 lines: 11 regular payload files + 14 PO files, plus `plugin.signer` and `plugin.signer.minisig`. Private keys must be stored outside the repository and never committed or published; `keys/README.md` documents key certification, re-certification commands, and the `primary.pub` trust anchor. Set `NGINX_UI` to override the nginx-ui executable.
 
 ## License
 
