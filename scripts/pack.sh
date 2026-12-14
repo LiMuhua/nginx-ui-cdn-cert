@@ -11,6 +11,20 @@ for file in "$manifest" README.md README.en.md LICENSE keys/primary.pub keys/REA
 		exit 1
 	fi
 done
+if [ ! -d locales ]; then
+	echo "missing required directory: locales" >&2
+	exit 1
+fi
+po_files=()
+for file in locales/*.po; do
+	if [ -f "$file" ]; then
+		po_files+=("${file#locales/}")
+	fi
+done
+if [ "${#po_files[@]}" -lt 14 ]; then
+	echo "locales must contain at least 14 PO files, found ${#po_files[@]}" >&2
+	exit 1
+fi
 
 version="$(sed -n -E 's/^[[:space:]]*"version"[[:space:]]*:[[:space:]]*"([^"]*)".*$/\1/p' "$manifest" | head -n 1)"
 id="$(sed -n -E 's/^[[:space:]]*"id"[[:space:]]*:[[:space:]]*"([^"]*)".*$/\1/p' "$manifest" | head -n 1)"
@@ -38,6 +52,7 @@ mkdir -p package/keys
 cp keys/primary.pub keys/README.md package/keys/
 mkdir -p package/webapp
 cp webapp/icon.png package/webapp/icon.png
+cp -R locales package/locales
 chmod +x package/dist/*/cdn-cert package/dist/windows-amd64/cdn-cert.exe 2>/dev/null || true
 
 if find package -type l | grep -q .; then
@@ -49,6 +64,13 @@ fi
 unexpected_key_file="$(find package/keys -type f ! -name primary.pub ! -name README.md -print)"
 if [ -n "$unexpected_key_file" ]; then
 	echo "package/keys contains an unexpected file: $unexpected_key_file" >&2
+	exit 1
+fi
+
+# The locales directory carries translation catalogs only.
+unexpected_locale_file="$(find package/locales -type f ! -name '*.po' -print)"
+if [ -n "$unexpected_locale_file" ]; then
+	echo "package/locales contains an unexpected file: $unexpected_locale_file" >&2
 	exit 1
 fi
 
@@ -65,17 +87,17 @@ if [ "${#tar_flags[@]}" -gt 0 ] && tar --help 2>/dev/null | grep -q -- '--mode='
 	# pass appends dist to the same tar, then gzip writes a deterministic
 	# stream without the original file name or timestamp.
 	tmp_tar="$(mktemp)"
-	# Listing webapp as a directory archives both the webapp/ entry and
-	# webapp/icon.png; listing the file again would duplicate the entry.
+	# Listing webapp and locales as directories archives their directory
+	# entries and all contents; listing the files again would duplicate entries.
 	tar ${tar_flags[@]+"${tar_flags[@]}"} -cf "$tmp_tar" \
-		-C package plugin.json README.md README.en.md LICENSE keys/primary.pub keys/README.md webapp
+		-C package plugin.json README.md README.en.md LICENSE keys/primary.pub keys/README.md webapp locales
 	tar ${tar_flags[@]+"${tar_flags[@]}"} --mode='u+rwx,go+rx' -rf "$tmp_tar" \
 		-C package dist
 	gzip -n -9 -c "$tmp_tar" >"$out"
 	rm -f "$tmp_tar"
 else
 	tar ${tar_flags[@]+"${tar_flags[@]}"} -czf "$out" \
-		-C package plugin.json README.md README.en.md LICENSE keys/primary.pub keys/README.md webapp dist
+		-C package plugin.json README.md README.en.md LICENSE keys/primary.pub keys/README.md webapp locales dist
 fi
 
 listing="$(tar -tzf "$out")"
@@ -99,7 +121,15 @@ if printf '%s\n' "$listing" | grep -E '^keys/' | grep -Evq '^keys/(README\.md|pr
 	echo "archive contains an unexpected file under keys/" >&2
 	exit 1
 fi
-for file in plugin.json README.md README.en.md LICENSE keys/primary.pub keys/README.md webapp/icon.png; do
+if printf '%s\n' "$listing" | grep -E '^locales/' | grep -Evq '^locales/($|[^/]*\.po$)'; then
+	echo "archive contains an unexpected file under locales/" >&2
+	exit 1
+fi
+required_entries=(plugin.json README.md README.en.md LICENSE keys/primary.pub keys/README.md webapp/icon.png locales/)
+for po in "${po_files[@]}"; do
+	required_entries+=("locales/$po")
+done
+for file in "${required_entries[@]}"; do
 	if ! printf '%s\n' "$listing" | grep -qx "$file"; then
 		echo "archive is missing $file" >&2
 		exit 1
