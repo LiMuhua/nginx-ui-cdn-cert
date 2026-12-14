@@ -293,6 +293,53 @@ func TestDeployValidateUsesTheValidator(t *testing.T) {
 	}
 }
 
+// localeValidator also implements DeployValidatorWithCertificate and records
+// the params the SDK hands it.
+type localeValidator struct {
+	*deployer
+	validateParams chan protocol.DeployValidateParams
+}
+
+func (v *localeValidator) ValidateWithCertificate(_ context.Context, params protocol.DeployValidateParams) error {
+	v.validateParams <- params
+	return nil
+}
+
+func TestDeployParamsCarryTheHostLocale(t *testing.T) {
+	d := &localeValidator{
+		deployer:       &deployer{pushed: make(chan sdk.DeployRequest, 1)},
+		validateParams: make(chan protocol.DeployValidateParams, 1),
+	}
+	h := newHarness(t, sdk.Plugin{Deploy: d})
+	h.initialize(t)
+
+	push := protocol.DeployPushParams{
+		Kind:   "mycdn",
+		Config: map[string]string{"zone_id": "zone_123"},
+		Certificate: protocol.DeployCertificate{
+			Name:           "example.com",
+			Domains:        []string{"example.com"},
+			CertificatePEM: "LEAF",
+			PrivateKeyPEM:  "KEY",
+		},
+		Locale: "zh_CN",
+	}
+	if err := h.host.Call(t.Context(), protocol.MethodDeployPush, push, nil); err != nil {
+		t.Fatalf("deploy.push: %v", err)
+	}
+	if got := <-d.pushed; got.Locale != "zh_CN" {
+		t.Fatalf("deploy.push locale = %q, want zh_CN", got.Locale)
+	}
+
+	validate := protocol.DeployValidateParams{Kind: "mycdn", Locale: "zh_TW"}
+	if err := h.host.Call(t.Context(), protocol.MethodDeployValidate, validate, nil); err != nil {
+		t.Fatalf("deploy.validate: %v", err)
+	}
+	if got := <-d.validateParams; got.Locale != "zh_TW" {
+		t.Fatalf("deploy.validate locale = %q, want zh_TW", got.Locale)
+	}
+}
+
 func TestFullChainPEM(t *testing.T) {
 	if got := sdk.FullChainPEM(sdk.DeployCertificate{CertificatePEM: "LEAF"}); got != "LEAF" {
 		t.Fatalf("leaf only = %q", got)

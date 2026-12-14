@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	goruntime "runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -105,6 +106,12 @@ func (h *grpcHarness) stop(t *testing.T) {
 func (h *grpcHarness) dial(t *testing.T) *grpc.ClientConn {
 	t.Helper()
 	target := "unix://" + h.init.RPCSocket
+	if goruntime.GOOS == "windows" {
+		// A Windows drive path contains a colon and backslashes, so the
+		// unix:// form fails URL parsing. The unix: opaque form keeps the
+		// whole path for the unix resolver.
+		target = "unix:" + h.init.RPCSocket
+	}
 	if h.init.RPCPort != 0 {
 		target = "127.0.0.1:" + strconv.Itoa(h.init.RPCPort)
 	}

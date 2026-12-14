@@ -31,7 +31,10 @@ type DeployValidateRequest struct {
 	// The certificate the target serves. Absent when the target serves all
 	// certificates, when the host cannot read the certificate, or when an older
 	// host calls.
-	Certificate   *DeployCertificateContext `protobuf:"bytes,3,opt,name=certificate,proto3" json:"certificate,omitempty"`
+	Certificate *DeployCertificateContext `protobuf:"bytes,3,opt,name=certificate,proto3" json:"certificate,omitempty"`
+	// UI language code of the user who triggered the call. Empty or unknown
+	// means English.
+	Locale        string `protobuf:"bytes,4,opt,name=locale,proto3" json:"locale,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -85,6 +88,13 @@ func (x *DeployValidateRequest) GetCertificate() *DeployCertificateContext {
 		return x.Certificate
 	}
 	return nil
+}
+
+func (x *DeployValidateRequest) GetLocale() string {
+	if x != nil {
+		return x.Locale
+	}
+	return ""
 }
 
 // DeployCertificateContext describes the certificate a target serves, without
@@ -208,7 +218,10 @@ type DeployPushRequest struct {
 	// The certificate to push.
 	Certificate *DeployCertificate `protobuf:"bytes,3,opt,name=certificate,proto3" json:"certificate,omitempty"`
 	// Check the target and the credentials without changing anything.
-	DryRun        bool `protobuf:"varint,4,opt,name=dry_run,json=dryRun,proto3" json:"dry_run,omitempty"`
+	DryRun bool `protobuf:"varint,4,opt,name=dry_run,json=dryRun,proto3" json:"dry_run,omitempty"`
+	// UI language code of the user who triggered the call. Empty or unknown
+	// means English.
+	Locale        string `protobuf:"bytes,5,opt,name=locale,proto3" json:"locale,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -269,6 +282,13 @@ func (x *DeployPushRequest) GetDryRun() bool {
 		return x.DryRun
 	}
 	return false
+}
+
+func (x *DeployPushRequest) GetLocale() string {
+	if x != nil {
+		return x.Locale
+	}
+	return ""
 }
 
 // DeployCertificate is the certificate deploy.push carries.
@@ -413,11 +433,12 @@ var File_nginxui_plugin_v1_deploy_proto protoreflect.FileDescriptor
 
 const file_nginxui_plugin_v1_deploy_proto_rawDesc = "" +
 	"\n" +
-	"\x1enginxui/plugin/v1/deploy.proto\x12\x11nginxui.plugin.v1\x1a\x1fnginxui/plugin/v1/options.proto\"\x83\x02\n" +
+	"\x1enginxui/plugin/v1/deploy.proto\x12\x11nginxui.plugin.v1\x1a\x1fnginxui/plugin/v1/options.proto\"\x9b\x02\n" +
 	"\x15DeployValidateRequest\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12L\n" +
 	"\x06config\x18\x02 \x03(\v24.nginxui.plugin.v1.DeployValidateRequest.ConfigEntryR\x06config\x12M\n" +
-	"\vcertificate\x18\x03 \x01(\v2+.nginxui.plugin.v1.DeployCertificateContextR\vcertificate\x1a9\n" +
+	"\vcertificate\x18\x03 \x01(\v2+.nginxui.plugin.v1.DeployCertificateContextR\vcertificate\x12\x16\n" +
+	"\x06locale\x18\x04 \x01(\tR\x06locale\x1a9\n" +
 	"\vConfigEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x8e\x01\n" +
@@ -426,12 +447,13 @@ const file_nginxui_plugin_v1_deploy_proto_rawDesc = "" +
 	"\adomains\x18\x02 \x03(\tR\adomains\x12'\n" +
 	"\x0fcertificate_pem\x18\x03 \x01(\tR\x0ecertificatePem\x12\x1b\n" +
 	"\tnot_after\x18\x04 \x01(\tR\bnotAfter\"\x18\n" +
-	"\x16DeployValidateResponse\"\x8d\x02\n" +
+	"\x16DeployValidateResponse\"\xa5\x02\n" +
 	"\x11DeployPushRequest\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12H\n" +
 	"\x06config\x18\x02 \x03(\v20.nginxui.plugin.v1.DeployPushRequest.ConfigEntryR\x06config\x12F\n" +
 	"\vcertificate\x18\x03 \x01(\v2$.nginxui.plugin.v1.DeployCertificateR\vcertificate\x12\x17\n" +
-	"\adry_run\x18\x04 \x01(\bR\x06dryRun\x1a9\n" +
+	"\adry_run\x18\x04 \x01(\bR\x06dryRun\x12\x16\n" +
+	"\x06locale\x18\x05 \x01(\tR\x06locale\x1a9\n" +
 	"\vConfigEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xcc\x01\n" +

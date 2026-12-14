@@ -41,8 +41,9 @@ type DeployValidator interface {
 
 // DeployValidatorWithCertificate is the optional newer form of DeployValidator.
 // It receives the full validate params, including the certificate context the
-// target serves when the host can provide it. A handler that implements both
-// interfaces is served through this one.
+// target serves when the host can provide it and the host UI locale in
+// params.Locale. A handler that implements both interfaces is served through
+// this one.
 type DeployValidatorWithCertificate interface {
 	ValidateWithCertificate(ctx context.Context, params protocol.DeployValidateParams) error
 }
