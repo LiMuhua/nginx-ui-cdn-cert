@@ -12,9 +12,11 @@ import (
 
 // requireCDNDomains keeps the shared contract that every deploy target has at
 // least one CDN domain, even if a provider's ParseConfig forgets to check.
-func requireCDNDomains(domains []string) error {
+// The detail is rendered in locale, falling back to English.
+func requireCDNDomains(domains []string, locale string) error {
 	if len(domains) == 0 {
-		return sdk.InvalidConfig(target.FieldCDNDomain, "at least one CDN domain is required")
+		return sdk.InvalidConfig(target.FieldCDNDomain,
+			messagesForLocale(locale).requiredDomains)
 	}
 	return nil
 }

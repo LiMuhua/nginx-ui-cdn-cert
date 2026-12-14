@@ -15,6 +15,40 @@ import (
 	"github.com/limuhua/cdn-cert/internal/target"
 )
 
+// CoverageError reports that the certificate does not cover one configured
+// CDN domain entry. Entry is one-based, Total is the configured entry count,
+// and Wildcard marks an entry that requires the certificate to carry that
+// exact wildcard name. err is the English fallback InvalidConfig error; it
+// keeps the old wire shape for callers that do not localize, while the deploy
+// handler renders the detail in the request locale.
+type CoverageError struct {
+	Entry    int
+	Total    int
+	Wildcard bool
+	err      error
+}
+
+func newCoverageError(entry, total int, wildcard bool) *CoverageError {
+	var message string
+	if wildcard {
+		message = fmt.Sprintf("The certificate does not cover CDN domain entry %d of %d. The certificate must contain the same wildcard name", entry, total)
+	} else {
+		message = fmt.Sprintf("The certificate does not cover CDN domain entry %d of %d. Add the exact hostname or a matching single-level wildcard to the certificate", entry, total)
+	}
+	return &CoverageError{
+		Entry:    entry,
+		Total:    total,
+		Wildcard: wildcard,
+		err:      sdk.InvalidConfig(target.FieldCDNDomain, message),
+	}
+}
+
+// Error returns the English fallback detail.
+func (e *CoverageError) Error() string { return e.err.Error() }
+
+// Unwrap exposes the InvalidConfig wire error to errors.As.
+func (e *CoverageError) Unwrap() error { return e.err }
+
 // Validate proves that the certificate and private key form a pair, parses
 // the leaf, and checks that it covers every target domain. This runs before
 // any provider network call.
@@ -40,9 +74,7 @@ func Validate(cert sdk.DeployCertificate, domains []string) (*x509.Certificate, 
 	}
 	for i, domain := range domains {
 		if !CoversDomain(leaf, domain) {
-			return nil, sdk.InvalidConfig(target.FieldCDNDomain,
-				fmt.Sprintf("The certificate does not cover CDN domain entry %d of %d. Add the exact hostname or a matching single-level wildcard to the certificate",
-					i+1, len(domains)))
+			return nil, newCoverageError(i+1, len(domains), false)
 		}
 	}
 	return leaf, nil
@@ -68,16 +100,12 @@ func ValidateContext(_ context.Context, certCtx sdk.DeployCertificateContext, do
 	for i, domain := range domains {
 		if strings.HasPrefix(target.NormalizeDomain(domain), "*.") {
 			if !hasSAN(sans, target.NormalizeDomain(domain)) {
-				return sdk.InvalidConfig(target.FieldCDNDomain,
-					fmt.Sprintf("The certificate does not cover CDN domain entry %d of %d. The certificate must contain the same wildcard name",
-						i+1, len(domains)))
+				return newCoverageError(i+1, len(domains), true)
 			}
 			continue
 		}
 		if !CoversDomain(leaf, domain) {
-			return sdk.InvalidConfig(target.FieldCDNDomain,
-				fmt.Sprintf("The certificate does not cover CDN domain entry %d of %d. Add the exact hostname or a matching single-level wildcard to the certificate",
-					i+1, len(domains)))
+			return newCoverageError(i+1, len(domains), false)
 		}
 	}
 	return nil

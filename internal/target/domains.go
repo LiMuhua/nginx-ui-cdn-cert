@@ -25,6 +25,24 @@ const (
 	MaxCDNDomains = 100
 )
 
+// MissingDomainsError reports that the CDN domain field carries no entries.
+// It wraps the InvalidConfig wire error, so callers that do not localize keep
+// the English detail and the cdn_domain field, while the deploy handler can
+// render the detail in the request locale.
+type MissingDomainsError struct{ err error }
+
+func newMissingDomainsError() *MissingDomainsError {
+	return &MissingDomainsError{
+		err: sdk.InvalidConfig(FieldCDNDomain, "at least one CDN domain is required"),
+	}
+}
+
+// Error returns the English fallback detail.
+func (e *MissingDomainsError) Error() string { return e.err.Error() }
+
+// Unwrap exposes the InvalidConfig wire error to errors.As.
+func (e *MissingDomainsError) Unwrap() error { return e.err }
+
 // ParseDomains accepts either a JSON array of strings produced by the host
 // list control or a legacy textarea value split on line breaks, English/Chinese
 // commas, semicolons, ideographic commas, spaces and tabs. Domains are
@@ -77,7 +95,7 @@ func parseDomains(raw string, allowWildcards bool) ([]string, error) {
 	}
 
 	if len(domains) == 0 {
-		return nil, sdk.InvalidConfig(FieldCDNDomain, "at least one CDN domain is required")
+		return nil, newMissingDomainsError()
 	}
 	if len(domains) > MaxCDNDomains {
 		return nil, sdk.InvalidConfig(FieldCDNDomain,

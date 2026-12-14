@@ -44,7 +44,8 @@ func (h *Handler) providerFor(kind string) (provider.Provider, error) {
 }
 
 // Validate checks the target configuration without contacting any provider.
-// It is the compatibility form for hosts that send no certificate context.
+// It is the compatibility form for hosts that send no certificate context and
+// no locale, so its details stay English.
 func (h *Handler) Validate(ctx context.Context, kind string, values map[string]string) error {
 	return h.validate(ctx, protocol.DeployValidateParams{Kind: kind, Config: values})
 }
@@ -52,7 +53,9 @@ func (h *Handler) Validate(ctx context.Context, kind string, values map[string]s
 // ValidateWithCertificate checks the target configuration and, when the host
 // sent a certificate context, that the configured CDN domains are covered by
 // that certificate. It never contacts a provider and never checks the private
-// key.
+// key. The two fixed InvalidConfig details (a missing CDN domain and an
+// uncovered certificate entry) use params.Locale; other errors stay as their
+// producer returned them.
 func (h *Handler) ValidateWithCertificate(ctx context.Context, params protocol.DeployValidateParams) error {
 	return h.validate(ctx, params)
 }
@@ -64,15 +67,15 @@ func (h *Handler) validate(ctx context.Context, params protocol.DeployValidatePa
 	}
 	cfg, err := p.ParseConfig(params.Config)
 	if err != nil {
-		return err
+		return localizeError(err, params.Locale)
 	}
 	domains := cfg.Domains()
-	if err := requireCDNDomains(domains); err != nil {
+	if err := requireCDNDomains(domains, params.Locale); err != nil {
 		return err
 	}
 	if params.Certificate != nil {
 		if err := certificate.ValidateContext(ctx, *params.Certificate, domains); err != nil {
-			return err
+			return localizeError(err, params.Locale)
 		}
 	}
 	return nil
@@ -80,7 +83,10 @@ func (h *Handler) validate(ctx context.Context, params protocol.DeployValidatePa
 
 // Push uploads the certificate to the target, or only verifies it during a
 // dry run. All user-visible text is built here from the provider label and a
-// safe result, never from config values or the certificate.
+// safe result, never from config values or the certificate. The two fixed
+// InvalidConfig details (a missing CDN domain and an uncovered certificate
+// entry) use req.Locale; provider, network and other errors stay as their
+// producer returned them.
 func (h *Handler) Push(ctx context.Context, req sdk.DeployRequest) (string, error) {
 	p, err := h.providerFor(req.Kind)
 	if err != nil {
@@ -89,7 +95,7 @@ func (h *Handler) Push(ctx context.Context, req sdk.DeployRequest) (string, erro
 
 	cfg, err := p.ParseConfig(req.Config)
 	if err != nil {
-		return "", err
+		return "", localizeError(err, req.Locale)
 	}
 	if ctx.Err() != nil {
 		return "", sdk.Internal("deploy request was canceled before contacting " + p.Label())
@@ -109,12 +115,12 @@ func (h *Handler) Push(ctx context.Context, req sdk.DeployRequest) (string, erro
 		cfg = expanded
 	}
 	domains := cfg.Domains()
-	if err := requireCDNDomains(domains); err != nil {
+	if err := requireCDNDomains(domains, req.Locale); err != nil {
 		return "", err
 	}
 	leaf, err := certificate.Validate(req.Certificate, domains)
 	if err != nil {
-		return "", err
+		return "", localizeError(err, req.Locale)
 	}
 
 	sdk.Infof("deploy provider=%s domains=%d", p.Kind(), len(domains))
