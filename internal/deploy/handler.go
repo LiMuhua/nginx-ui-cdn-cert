@@ -10,6 +10,7 @@ import (
 	"time"
 
 	sdk "github.com/nginxui/plugin-sdk-go"
+	"github.com/nginxui/plugin-sdk-go/protocol"
 
 	"github.com/limuhua/cdn-cert/internal/certificate"
 	"github.com/limuhua/cdn-cert/internal/provider"
@@ -17,11 +18,17 @@ import (
 
 var deployTotalTimeout = 4 * time.Minute
 
-// Handler implements sdk.DeployHandler and sdk.DeployValidator by dispatching
-// to the provider registered for the request's target kind.
+// Handler implements sdk.DeployHandler, sdk.DeployValidator and
+// sdk.DeployValidatorWithCertificate by dispatching to the provider
+// registered for the request's target kind.
 type Handler struct {
 	providers map[string]provider.Provider
 }
+
+var (
+	_ sdk.DeployValidator                = (*Handler)(nil)
+	_ sdk.DeployValidatorWithCertificate = (*Handler)(nil)
+)
 
 // NewHandler returns a Handler with every vendor provider registered.
 func NewHandler() *Handler {
@@ -37,16 +44,38 @@ func (h *Handler) providerFor(kind string) (provider.Provider, error) {
 }
 
 // Validate checks the target configuration without contacting any provider.
-func (h *Handler) Validate(_ context.Context, kind string, values map[string]string) error {
-	p, err := h.providerFor(kind)
+// It is the compatibility form for hosts that send no certificate context.
+func (h *Handler) Validate(ctx context.Context, kind string, values map[string]string) error {
+	return h.validate(ctx, protocol.DeployValidateParams{Kind: kind, Config: values})
+}
+
+// ValidateWithCertificate checks the target configuration and, when the host
+// sent a certificate context, that the configured CDN domains are covered by
+// that certificate. It never contacts a provider and never checks the private
+// key.
+func (h *Handler) ValidateWithCertificate(ctx context.Context, params protocol.DeployValidateParams) error {
+	return h.validate(ctx, params)
+}
+
+func (h *Handler) validate(ctx context.Context, params protocol.DeployValidateParams) error {
+	p, err := h.providerFor(params.Kind)
 	if err != nil {
 		return err
 	}
-	cfg, err := p.ParseConfig(values)
+	cfg, err := p.ParseConfig(params.Config)
 	if err != nil {
 		return err
 	}
-	return requireCDNDomains(cfg.Domains())
+	domains := cfg.Domains()
+	if err := requireCDNDomains(domains); err != nil {
+		return err
+	}
+	if params.Certificate != nil {
+		if err := certificate.ValidateContext(ctx, *params.Certificate, domains); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Push uploads the certificate to the target, or only verifies it during a

@@ -4,6 +4,8 @@ go 1.27.1
 
 require github.com/nginxui/plugin-sdk-go v0.1.2
 
+replace github.com/nginxui/plugin-sdk-go => ./third_party/plugin-sdk-go
+
 require (
 	github.com/Microsoft/go-winio v0.6.2 // indirect
 	golang.org/x/net v0.63.0 // indirect

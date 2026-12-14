@@ -3,8 +3,10 @@
 package certificate
 
 import (
+	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/pem"
 	"fmt"
 	"strings"
 
@@ -44,6 +46,84 @@ func Validate(cert sdk.DeployCertificate, domains []string) (*x509.Certificate, 
 		}
 	}
 	return leaf, nil
+}
+
+// ValidateContext checks the certificate context the host sends with
+// deploy.validate against the configured CDN domains. The context is
+// advisory: when it carries neither domains nor a parseable leaf, validation
+// passes, so a host that cannot read the certificate never blocks a save. It
+// never inspects a private key and never contacts a provider.
+//
+// A configured "*.base" entry requires the certificate to contain that exact
+// wildcard SAN. A certificate with only exact names or a different wildcard
+// does not cover it. Exact configured domains use CoversDomain, so an exact
+// SAN or a single-label wildcard covers them.
+func ValidateContext(_ context.Context, certCtx sdk.DeployCertificateContext, domains []string) error {
+	sans, ok := contextSANs(certCtx)
+	if !ok {
+		return nil
+	}
+	leaf := &x509.Certificate{DNSNames: sans}
+
+	for i, domain := range domains {
+		if strings.HasPrefix(target.NormalizeDomain(domain), "*.") {
+			if !hasSAN(sans, target.NormalizeDomain(domain)) {
+				return sdk.InvalidConfig(target.FieldCDNDomain,
+					fmt.Sprintf("The certificate does not cover CDN domain entry %d of %d. The certificate must contain the same wildcard name",
+						i+1, len(domains)))
+			}
+			continue
+		}
+		if !CoversDomain(leaf, domain) {
+			return sdk.InvalidConfig(target.FieldCDNDomain,
+				fmt.Sprintf("The certificate does not cover CDN domain entry %d of %d. Add the exact hostname or a matching single-level wildcard to the certificate",
+					i+1, len(domains)))
+		}
+	}
+	return nil
+}
+
+// contextSANs returns the certificate names the validate context describes.
+// The host-provided Domains list wins. When it is empty, the leaf in
+// CertificatePEM is parsed. The second result is false when neither source is
+// available, or when the PEM is empty or malformed.
+func contextSANs(certCtx sdk.DeployCertificateContext) ([]string, bool) {
+	if names := normalizeSANs(certCtx.Domains); len(names) > 0 {
+		return names, true
+	}
+
+	pemText := strings.TrimSpace(certCtx.CertificatePEM)
+	if pemText == "" {
+		return nil, false
+	}
+	block, _ := pem.Decode([]byte(pemText))
+	if block == nil || block.Type != "CERTIFICATE" {
+		return nil, false
+	}
+	leaf, err := x509.ParseCertificate(block.Bytes)
+	if err != nil {
+		return nil, false
+	}
+	return normalizeSANs(leaf.DNSNames), true
+}
+
+func normalizeSANs(names []string) []string {
+	normalized := make([]string, 0, len(names))
+	for _, name := range names {
+		if value := target.NormalizeDomain(name); value != "" {
+			normalized = append(normalized, value)
+		}
+	}
+	return normalized
+}
+
+func hasSAN(sans []string, name string) bool {
+	for _, san := range sans {
+		if san == name {
+			return true
+		}
+	}
+	return false
 }
 
 // FullChainPEM returns the leaf followed by the intermediates and ends with a
