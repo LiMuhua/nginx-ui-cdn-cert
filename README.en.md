@@ -17,7 +17,7 @@ Current version `1.1.0` ships signed packages only and requires Nginx UI ≥ 3.1
 - Dry run: calls read-only APIs to verify credentials and domains without writing any CDN configuration.
 - Idempotent retry: a retry pushes the whole domain list again; domains already using the same certificate still return success.
 - Certificate, private key, and credentials are handled only in the deployment process memory; they are never written to disk or plugin KV storage.
-- UI text covers 15 languages (English msgid plus 14 non-English PO files); runtime validate/push messages remain English-only.
+- UI text covers 15 languages (English msgid plus 14 non-English PO files); validation error details follow the host locale, while dry-run/success messages and stderr logs stay English.
 
 ## Supported providers
 
@@ -154,7 +154,8 @@ Plugin text covers 15 languages: English as the source (msgid), plus 14 non-Engl
 
 - The 14 translation files live in `locales/<locale>.po`; the manifest points at the directory with `content.locales = "locales"`.
 - Localization covers target names, field `display_name` / `help_text`, and the plugin name, description, and permission reasons in the manifest `i18n`; missing languages fall back to English.
-- Runtime messages remain English-only: validation, dry-run, and push messages returned by `deploy.validate` / `deploy.push`, and stderr logs, are English. The host keeps `host.i18n.locale` fixed at `en`, and RPC requests carry no user interface locale. This is a host limitation; the plugin cannot translate runtime messages per UI language.
+- `deploy.validate` / `deploy.push` requests carry the host UI `Locale` (for example `zh_CN`); the plugin translates only two fixed 55204 details: a missing CDN domain, and a certificate SAN that does not cover entry N of M. Codes match exactly; empty, unknown or unsupported values (including `zh-CN`) fall back to English.
+- Dry-run/success messages, provider API/network errors, other dynamic errors, and stderr logs remain English; host template text is never translated by the plugin.
 
 ## Quick start
 
@@ -170,7 +171,7 @@ The steps are the same for other targets; only the credential fields and target 
 
 ### Dry run
 
-A dry run calls only read-only APIs. On success it returns a message such as (runtime messages are English):
+A dry run calls only read-only APIs. On success it returns a message such as (success messages are English):
 
 ```text
 Dry run: Aliyun CDN credentials and 3 CDN domains verified; would upload the certificate (expires 2027-01-01T00:00:00Z) with SSL enabled; current SSL status is off; current domain status is online. No changes were made (RequestId: ...).
@@ -212,7 +213,7 @@ openssl s_client -servername cdn.example.com -connect cdn.example.com:443 </dev/
 | `Invalid params` (`-32602`) | The certificate and private key do not match, the PEM is empty or unparsable, or the target type is not registered in the plugin. Reissue or reselect the certificate and retry. |
 | No CDN target appears in the UI | The plugin is not enabled, the `cert.deploy` permission is not approved, or the Nginx UI version is older than 3.1.0 (`min_nginx_ui_version`). |
 | Saving fails with only "Failed to save data" | Nginx UI 3.0.9 lets the toast overwrite the plugin's detailed error; 3.1.0+ fixes it, so upgrade. Only 3.0.9 needs `patches/nginx-ui-3.0.9-plugin-toast.patch`. |
-| UI language changed but validation/push messages remain English | Known host limitation: `host.i18n.locale` is fixed at `en` and RPC carries no locale. Runtime plugin messages can only be English; functionality is unaffected. |
+| UI language changed but dry-run/success messages remain English | Expected: only validation error details (missing domain, uncovered SAN) follow the `locale` of `deploy.validate` / `deploy.push`; success messages, provider errors, and logs stay English. If the details are untranslated too, confirm the host sends an exact code (for example `zh_CN`, not `zh-CN`). |
 | Cloudflare custom certificate fails | The Zone plan is not Business or Enterprise; upgrade the plan or use another target. |
 | Huawei `CDN.0414` | Huawei Cloud requires an RSA private key, and `CDN.0414` means the private key format is not RSA. Convert the key to RSA PEM and retry. Certificate-chain problems return other `CDN.04xx` codes; the plugin maps `CDN.0402`–`CDN.0414` uniformly to `-32602` (`InvalidParams`), so inspect the provider code in the message. |
 | Volcengine real push fails during certificate upload | CDN certificate hosting (`cdn_cert_hosting`) is not enabled for the account. Submit a support ticket to enable it, then retry; a dry run can pass because it does not upload. |

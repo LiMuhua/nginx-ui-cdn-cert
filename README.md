@@ -17,7 +17,7 @@ Nginx UI 的 CDN 证书部署插件。Nginx UI 通过 `cert.deploy` 能力把证
 - 支持试运行：只调用只读接口检查凭据和域名，不写入任何 CDN 配置。
 - 幂等重试：重试会重新推送整个域名列表，已使用同一证书的域名仍返回成功。
 - 证书、私钥和凭据只在部署进程内存中处理，不写入磁盘或插件 KV 存储。
-- 界面文案覆盖 15 种语言（英文 msgid + 14 个非英文 PO）；运行时 validate/push 消息仍只有英文。
+- 界面文案覆盖 15 种语言（英文 msgid + 14 个非英文 PO）；校验错误明细随宿主 `locale` 本地化，试运行/推送成功消息与 stderr 日志仍为英文。
 
 ## 支持厂商
 
@@ -154,7 +154,8 @@ Nginx UI 不强制限制插件的网络访问；`network_hosts` 只是向安装�
 
 - 14 个翻译文件位于 `locales/<locale>.po`，清单通过 `content.locales = "locales"` 指向该目录。
 - 本地化覆盖目标名称、字段的 `display_name` / `help_text`，以及清单 `i18n` 中的插件名称、描述和权限理由；未提供的语言回退英文。
-- 运行时消息仍是英文：`deploy.validate` / `deploy.push` 返回的校验、试运行和推送消息，以及 stderr 日志，都只有英文。原因是宿主 `host.i18n.locale` 恒为 `en`，RPC 请求不携带用户界面语言。这是宿主限制，插件侧无法按界面语言翻译运行时消息。
+- `deploy.validate` / `deploy.push` 请求携带宿主界面语言 `Locale`（如 `zh_CN`）；插件只翻译两类固定的 55204 明细：缺少 CDN 域名、证书 SAN 未覆盖第 N 项/共 M 项。语言码按精确值匹配，空、未知或不受支持的值（包括 `zh-CN`）回退英文。
+- 试运行/推送成功消息、厂商 API/网络错误、其他动态错误和 stderr 日志仍为英文；宿主自己的模板文案不由插件翻译。
 
 ## 快速开始
 
@@ -170,7 +171,7 @@ Nginx UI 不强制限制插件的网络访问；`network_hosts` 只是向安装�
 
 ### 试运行
 
-试运行只调用只读接口，成功后返回类似（运行时消息为英文）：
+试运行只调用只读接口，成功后返回类似（成功消息为英文）：
 
 ```text
 Dry run: Aliyun CDN credentials and 3 CDN domains verified; would upload the certificate (expires 2027-01-01T00:00:00Z) with SSL enabled; current SSL status is off; current domain status is online. No changes were made (RequestId: ...).
@@ -212,7 +213,7 @@ openssl s_client -servername cdn.example.com -connect cdn.example.com:443 </dev/
 | `Invalid params`（`-32602`） | 证书与私钥不匹配、PEM 为空或无法解析，或目标类型不在插件注册表中。重新签发/重新选择证书后重试。 |
 | 界面看不到某个 CDN 目标 | 插件未启用、未批准 `cert.deploy` 权限，或 Nginx UI 版本低于 3.1.0（manifest 的 `min_nginx_ui_version`）。 |
 | 保存失败只看到 “Failed to save data” | Nginx UI 3.0.9 的 toast 会覆盖插件的详细错误；3.1.0+ 已修复，升级即可。仅 3.0.9 需要 `patches/nginx-ui-3.0.9-plugin-toast.patch`。 |
-| 界面语言已切换，但校验/推送消息仍为英文 | 已知宿主限制：`host.i18n.locale` 固定为 `en`，RPC 不携带 locale；插件运行时消息只能英文，不影响功能。 |
+| 界面语言已切换，但试运行/推送成功消息仍为英文 | 预期行为：只有校验错误明细（缺少域名、SAN 未覆盖）随 `deploy.validate` / `deploy.push` 的 `locale` 本地化；成功消息、厂商错误和日志仍为英文。若明细也未本地化，确认宿主发送的是精确语言码（如 `zh_CN`，而不是 `zh-CN`）。 |
 | Cloudflare 自定义证书失败 | Zone 套餐不是 Business 或 Enterprise；升级套餐或改用其他目标。 |
 | Huawei `CDN.0414` | 华为云要求 RSA 私钥，`CDN.0414` 表示私钥格式不是 RSA。请转换为 RSA PEM 后重试。证书链问题会返回其他 `CDN.04xx` 码；插件对 `CDN.0402`–`CDN.0414` 统一映射为 `-32602`（`InvalidParams`），请查看消息中的厂商错误码。 |
 | Volcengine 真实推送在上传证书阶段失败 | 账号未开通 CDN 证书托管（`cdn_cert_hosting`）。提交工单开通后重试；试运行不执行上传，仍可能通过。 |
