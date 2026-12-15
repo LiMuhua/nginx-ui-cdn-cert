@@ -86,9 +86,6 @@ msgstr "Pull Zone ID"
 msgid "TLS Configuration ID"
 msgstr "ID конфигурации TLS"
 
-msgid "Aliyun AccessKey ID. Use a RAM user with only the required permissions."
-msgstr "AccessKey ID Aliyun. Используйте RAM-пользователя только с необходимыми разрешениями."
-
 msgid "Secret paired with the credential ID; used to sign CDN API requests."
 msgstr "Секрет, связанный с идентификатором учётных данных; используется для подписи запросов к API CDN."
 

@@ -2,7 +2,7 @@
   "$schema": "https://raw.githubusercontent.com/nginxui/plugin-spec/main/schema/plugin.schema.json",
   "id": "io.github.limuhua.cdn-cert",
   "name": "CDN Certificate Deploy",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Provides CDN synchronization for certificate deployment, supporting Aliyun, Tencent Cloud, Huawei Cloud, Baidu AI Cloud, Volcengine, Qiniu, UCloud, Cloudflare, Bunny, and Fastly.",
   "author": "LiMuhua",
   "icon_path": "webapp/icon.png",
@@ -171,7 +171,6 @@
               "key": "access_key_id",
               "type": "text",
               "display_name": "AccessKey ID",
-              "help_text": "Aliyun AccessKey ID. Use a RAM user with only the required permissions.",
               "required": true,
               "secret": true
             },
@@ -179,7 +178,6 @@
               "key": "access_key_secret",
               "type": "text",
               "display_name": "AccessKey Secret",
-              "help_text": "Secret paired with the credential ID; used to sign CDN API requests.",
               "required": true,
               "secret": true
             },

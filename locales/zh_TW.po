@@ -12,9 +12,6 @@ msgstr "阿里雲 CDN"
 msgid "AccessKey ID"
 msgstr "AccessKey ID"
 
-msgid "Aliyun AccessKey ID. Use a RAM user with only the required permissions."
-msgstr "阿里雲 AccessKey ID。建議使用僅具所需權限的 RAM 使用者。"
-
 msgid "AccessKey Secret"
 msgstr "AccessKey Secret"
 

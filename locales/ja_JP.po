@@ -12,9 +12,6 @@ msgstr "Aliyun CDN"
 msgid "AccessKey ID"
 msgstr "AccessKey ID"
 
-msgid "Aliyun AccessKey ID. Use a RAM user with only the required permissions."
-msgstr "Aliyun の AccessKey ID。必要な権限のみを持つ RAM ユーザーを使用してください。"
-
 msgid "AccessKey Secret"
 msgstr "AccessKey Secret"
 
