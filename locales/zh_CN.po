@@ -18,8 +18,8 @@ msgstr "阿里云 AccessKey ID。建议使用仅具备所需权限的 RAM 用户
 msgid "AccessKey Secret"
 msgstr "AccessKey Secret"
 
-msgid "Stored encrypted by Nginx UI; the interface only shows a masked value."
-msgstr "由 Nginx UI 加密存储，界面仅显示掩码值。"
+msgid "Secret paired with the credential ID; used to sign CDN API requests."
+msgstr "与凭据 ID 配对的密钥，用于签名 CDN API 请求。"
 
 msgid "CDN domains"
 msgstr "CDN域名"
@@ -93,8 +93,8 @@ msgstr "UCloud API 公钥（AccessKey ID）。建议使用仅具备所需权限�
 msgid "API private key"
 msgstr "API 私钥"
 
-msgid "UCloud API private key (AccessKey Secret); stored encrypted by Nginx UI and only shown masked."
-msgstr "UCloud API 私钥（AccessKey Secret）；由 Nginx UI 加密存储，界面仅显示掩码值。"
+msgid "Private key paired with the public key; used to sign UCloud API requests."
+msgstr "与公钥配对的私钥，用于签名 UCloud API 请求。"
 
 msgid "Project ID"
 msgstr "项目 ID"

@@ -18,8 +18,8 @@ msgstr "Aliyun の AccessKey ID。必要な権限のみを持つ RAM ユーザ�
 msgid "AccessKey Secret"
 msgstr "AccessKey Secret"
 
-msgid "Stored encrypted by Nginx UI; the interface only shows a masked value."
-msgstr "Nginx UI で暗号化して保存され、画面にはマスクされた値のみ表示されます。"
+msgid "Secret paired with the credential ID; used to sign CDN API requests."
+msgstr "認証情報 ID とペアになるシークレット。CDN API リクエストの署名に使用されます。"
 
 msgid "CDN domains"
 msgstr "CDN ドメイン"
@@ -93,8 +93,8 @@ msgstr "UCloud API 公開鍵（AccessKey ID）。必要な権限のみを持つ�
 msgid "API private key"
 msgstr "API 秘密鍵"
 
-msgid "UCloud API private key (AccessKey Secret); stored encrypted by Nginx UI and only shown masked."
-msgstr "UCloud API 秘密鍵（AccessKey Secret）。Nginx UI で暗号化して保存され、マスクされた値のみ表示されます。"
+msgid "Private key paired with the public key; used to sign UCloud API requests."
+msgstr "公開キーとペアになる秘密キー。UCloud API リクエストの署名に使用されます。"
 
 msgid "Project ID"
 msgstr "プロジェクト ID"

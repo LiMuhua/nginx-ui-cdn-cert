@@ -90,8 +90,8 @@ msgstr "TLS Configuration ID"
 msgid "Aliyun AccessKey ID. Use a RAM user with only the required permissions."
 msgstr "AccessKey ID da Aliyun. Use um utilizador RAM com apenas as permissões necessárias."
 
-msgid "Stored encrypted by Nginx UI; the interface only shows a masked value."
-msgstr "Armazenado cifrado pelo Nginx UI; a interface mostra apenas um valor mascarado."
+msgid "Secret paired with the credential ID; used to sign CDN API requests."
+msgstr "Segredo emparelhado com o ID da credencial; usado para assinar pedidos da API de CDN."
 
 msgid "Each entry is one domain. Exact hostnames and *.example.com wildcards are accepted; wildcard support depends on the target type. IP addresses are not accepted."
 msgstr "Cada entrada corresponde a um domínio. São aceites nomes de host exatos e carateres universais *.example.com; o suporte de carateres universais depende do tipo de destino. Não são aceites endereços IP."
@@ -120,8 +120,8 @@ msgstr "Access Key da Qiniu. Use uma subconta com apenas as permissões necessá
 msgid "UCloud API public key (AccessKey ID). Use a sub-account with only the required permissions."
 msgstr "Chave pública da API UCloud (AccessKey ID). Use uma subconta com apenas as permissões necessárias."
 
-msgid "UCloud API private key (AccessKey Secret); stored encrypted by Nginx UI and only shown masked."
-msgstr "Chave privada da API UCloud (AccessKey Secret); armazenada cifrada pelo Nginx UI e mostrada apenas mascarada."
+msgid "Private key paired with the public key; used to sign UCloud API requests."
+msgstr "Chave privada emparelhada com a chave pública; usada para assinar pedidos da API UCloud."
 
 msgid "Optional; leave empty to use the default project."
 msgstr "Opcional; deixe vazio para usar o projeto predefinido."

@@ -179,7 +179,7 @@
               "key": "access_key_secret",
               "type": "text",
               "display_name": "AccessKey Secret",
-              "help_text": "Stored encrypted by Nginx UI; the interface only shows a masked value.",
+              "help_text": "Secret paired with the credential ID; used to sign CDN API requests.",
               "required": true,
               "secret": true
             },
@@ -247,7 +247,7 @@
               "key": "secret_key",
               "type": "text",
               "display_name": "Secret Key",
-              "help_text": "Stored encrypted by Nginx UI; the interface only shows a masked value.",
+              "help_text": "Secret paired with the credential ID; used to sign CDN API requests.",
               "required": true,
               "secret": true
             },
@@ -278,7 +278,7 @@
               "key": "secret_access_key",
               "type": "text",
               "display_name": "Secret Access Key",
-              "help_text": "Stored encrypted by Nginx UI; the interface only shows a masked value.",
+              "help_text": "Secret paired with the credential ID; used to sign CDN API requests.",
               "required": true,
               "secret": true
             },
@@ -309,7 +309,7 @@
               "key": "secret_access_key",
               "type": "text",
               "display_name": "Secret Access Key",
-              "help_text": "Stored encrypted by Nginx UI; the interface only shows a masked value.",
+              "help_text": "Secret paired with the credential ID; used to sign CDN API requests.",
               "required": true,
               "secret": true
             },
@@ -340,7 +340,7 @@
               "key": "secret_key",
               "type": "text",
               "display_name": "Secret Key",
-              "help_text": "Stored encrypted by Nginx UI; the interface only shows a masked value.",
+              "help_text": "Secret paired with the credential ID; used to sign CDN API requests.",
               "required": true,
               "secret": true
             },
@@ -371,7 +371,7 @@
               "key": "private_key",
               "type": "text",
               "display_name": "API private key",
-              "help_text": "UCloud API private key (AccessKey Secret); stored encrypted by Nginx UI and only shown masked.",
+              "help_text": "Private key paired with the public key; used to sign UCloud API requests.",
               "required": true,
               "secret": true
             },
@@ -469,7 +469,7 @@
               "key": "access_key_secret",
               "type": "text",
               "display_name": "AccessKey Secret",
-              "help_text": "Stored encrypted by Nginx UI; the interface only shows a masked value.",
+              "help_text": "Secret paired with the credential ID; used to sign CDN API requests.",
               "required": true,
               "secret": true
             },

@@ -89,8 +89,8 @@ msgstr "ID cấu hình TLS"
 msgid "Aliyun AccessKey ID. Use a RAM user with only the required permissions."
 msgstr "AccessKey ID của Aliyun. Hãy dùng người dùng RAM chỉ có các quyền cần thiết."
 
-msgid "Stored encrypted by Nginx UI; the interface only shows a masked value."
-msgstr "Được Nginx UI lưu trữ dưới dạng mã hóa; giao diện chỉ hiển thị giá trị đã che."
+msgid "Secret paired with the credential ID; used to sign CDN API requests."
+msgstr "Khóa bí mật đi kèm ID thông tin xác thực; dùng để ký các yêu cầu API CDN."
 
 msgid "Each entry is one domain. Exact hostnames and *.example.com wildcards are accepted; wildcard support depends on the target type. IP addresses are not accepted."
 msgstr "Mỗi mục là một tên miền. Chấp nhận tên máy chủ chính xác và ký tự đại diện *.example.com; hỗ trợ ký tự đại diện tùy thuộc vào loại đích. Không chấp nhận địa chỉ IP."
@@ -119,8 +119,8 @@ msgstr "Access Key của Qiniu. Hãy dùng tài khoản phụ chỉ có các quy
 msgid "UCloud API public key (AccessKey ID). Use a sub-account with only the required permissions."
 msgstr "Khóa công khai API của UCloud (AccessKey ID). Hãy dùng tài khoản phụ chỉ có các quyền cần thiết."
 
-msgid "UCloud API private key (AccessKey Secret); stored encrypted by Nginx UI and only shown masked."
-msgstr "Khóa riêng tư API của UCloud (AccessKey Secret); được Nginx UI lưu trữ dưới dạng mã hóa và chỉ hiển thị ở dạng đã che."
+msgid "Private key paired with the public key; used to sign UCloud API requests."
+msgstr "Khóa riêng tư đi kèm khóa công khai; dùng để ký các yêu cầu API UCloud."
 
 msgid "Optional; leave empty to use the default project."
 msgstr "Tùy chọn; để trống để dùng dự án mặc định."

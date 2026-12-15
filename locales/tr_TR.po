@@ -89,8 +89,8 @@ msgstr "TLS yapılandırma ID’si"
 msgid "Aliyun AccessKey ID. Use a RAM user with only the required permissions."
 msgstr "Aliyun AccessKey ID. Yalnızca gerekli izinlere sahip bir RAM kullanıcısı kullanın."
 
-msgid "Stored encrypted by Nginx UI; the interface only shows a masked value."
-msgstr "Nginx UI tarafından şifrelenmiş olarak saklanır; arayüz yalnızca maskelenmiş bir değer gösterir."
+msgid "Secret paired with the credential ID; used to sign CDN API requests."
+msgstr "Kimlik bilgisi kimliğiyle eşleştirilmiş gizli anahtar; CDN API isteklerini imzalamak için kullanılır."
 
 msgid "Each entry is one domain. Exact hostnames and *.example.com wildcards are accepted; wildcard support depends on the target type. IP addresses are not accepted."
 msgstr "Her giriş bir alan adıdır. Tam ana bilgisayar adları ve *.example.com joker karakterleri kabul edilir; joker karakter desteği hedef türüne bağlıdır. IP adresleri kabul edilmez."
@@ -119,8 +119,8 @@ msgstr "Qiniu Access Key. Yalnızca gerekli izinlere sahip bir alt hesap kullan�
 msgid "UCloud API public key (AccessKey ID). Use a sub-account with only the required permissions."
 msgstr "UCloud API genel anahtarı (AccessKey ID). Yalnızca gerekli izinlere sahip bir alt hesap kullanın."
 
-msgid "UCloud API private key (AccessKey Secret); stored encrypted by Nginx UI and only shown masked."
-msgstr "UCloud API özel anahtarı (AccessKey Secret); Nginx UI tarafından şifrelenmiş olarak saklanır ve yalnızca maskelenmiş olarak gösterilir."
+msgid "Private key paired with the public key; used to sign UCloud API requests."
+msgstr "Genel anahtarla eşleştirilmiş özel anahtar; UCloud API isteklerini imzalamak için kullanılır."
 
 msgid "Optional; leave empty to use the default project."
 msgstr "İsteğe bağlıdır; varsayılan projeyi kullanmak için boş bırakın."

@@ -89,8 +89,8 @@ msgstr "ID конфігурації TLS"
 msgid "Aliyun AccessKey ID. Use a RAM user with only the required permissions."
 msgstr "AccessKey ID Aliyun. Використовуйте RAM-користувача лише з необхідними дозволами."
 
-msgid "Stored encrypted by Nginx UI; the interface only shows a masked value."
-msgstr "Зберігається в зашифрованому вигляді засобами Nginx UI; інтерфейс показує лише замасковане значення."
+msgid "Secret paired with the credential ID; used to sign CDN API requests."
+msgstr "Секрет, пов'язаний з ідентифікатором облікових даних; використовується для підписування запитів до API CDN."
 
 msgid "Each entry is one domain. Exact hostnames and *.example.com wildcards are accepted; wildcard support depends on the target type. IP addresses are not accepted."
 msgstr "Кожен запис — це один домен. Приймаються точні імена хостів і шаблони *.example.com; підтримка шаблонів залежить від типу цілі. IP-адреси не приймаються."
@@ -119,8 +119,8 @@ msgstr "Access Key Qiniu. Використовуйте субрахунок ли
 msgid "UCloud API public key (AccessKey ID). Use a sub-account with only the required permissions."
 msgstr "Публічний ключ API UCloud (AccessKey ID). Використовуйте субрахунок лише з необхідними дозволами."
 
-msgid "UCloud API private key (AccessKey Secret); stored encrypted by Nginx UI and only shown masked."
-msgstr "Закритий ключ API UCloud (AccessKey Secret); зберігається в зашифрованому вигляді засобами Nginx UI і відображається лише в замаскованому вигляді."
+msgid "Private key paired with the public key; used to sign UCloud API requests."
+msgstr "Закритий ключ, пов'язаний з відкритим ключем; використовується для підписування запитів до API UCloud."
 
 msgid "Optional; leave empty to use the default project."
 msgstr "Необов’язково; залиште порожнім, щоб використати проєкт за замовчуванням."
