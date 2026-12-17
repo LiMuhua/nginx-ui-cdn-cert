@@ -4,7 +4,7 @@
 
 Nginx UI 的 CDN 证书部署插件。Nginx UI 通过 `cert.deploy` 能力把证书、私钥和证书链交给插件，插件再把它们推送到所选 CDN 厂商的加速域名。
 
-当前版本 `1.1.2`，仅发布签名包，要求 Nginx UI ≥ 3.2.0。
+当前版本 `1.1.3`，仅发布签名包，要求 Nginx UI ≥ 3.2.0。
 
 ## 功能
 
@@ -48,7 +48,7 @@ Nginx UI 的 CDN 证书部署插件。Nginx UI 通过 `cert.deploy` 能力把证
 
 ## 安装
 
-`1.1.2` 只发布签名包，不提供未签名包；要求 Nginx UI ≥ 3.2.0（manifest `min_nginx_ui_version`）。
+`1.1.3` 只发布签名包，不提供未签名包；要求 Nginx UI ≥ 3.2.0（manifest `min_nginx_ui_version`）。
 
 签名包需要先把 `keys/primary.pub` 中以 `RW` 开头的那一行加入 **Preferences > Plugins > Trusted Publishers**，或在 `app.ini` 的 `[plugin]` 段设置：
 
@@ -61,14 +61,14 @@ AllowCommunityPlugins = true
 配置完成后，签名包按受信任的社区发布者安装，不需要 DeveloperMode：
 
 ```bash
-nginx-ui plugin install ./release/signed/io.github.limuhua.cdn-cert-1.1.2.tar.gz --enable --approve-permissions
+nginx-ui plugin install ./release/signed/io.github.limuhua.cdn-cert-1.1.3.tar.gz --enable --approve-permissions
 ```
 
-在界面中也可以打开 **Plugins > Install plugin**，上传同一个 `release/signed/io.github.limuhua.cdn-cert-1.1.2.tar.gz`，审阅并批准 `cert.deploy` 和 `network` 后启用插件。
+在界面中也可以打开 **Plugins > Install plugin**，上传同一个 `release/signed/io.github.limuhua.cdn-cert-1.1.3.tar.gz`，审阅并批准 `cert.deploy` 和 `network` 后启用插件。
 
 无效签名（例如打包后被修改）始终会被拒绝，DeveloperMode 也不会接受。
 
-旧 `1.1.1` 签名包仍保留在 `release/signed/`，仅作回退，与 `1.1.2` 使用相同的包结构和条目数。旧 `1.0.0` 包仍保留在 `release/` 与 `release/signed/`，仅作回退：未签名包 17 个条目、签名包 22 个条目（`plugin.sums` 13 行），不含本地化文件，也没有 `list` 控件和保存时 SAN 校验。新版本不再发布未签名包。
+旧 `1.1.2`、`1.1.1` 签名包仍保留在 `release/signed/`，仅作回退，与 `1.1.3` 使用相同的包结构和条目数。旧 `1.0.0` 包仍保留在 `release/` 与 `release/signed/`，仅作回退：未签名包 17 个条目、签名包 22 个条目（`plugin.sums` 13 行），不含本地化文件，也没有 `list` 控件和保存时 SAN 校验。新版本不再发布未签名包。
 
 ## 配置
 
@@ -246,7 +246,7 @@ openssl s_client -servername cdn.example.com -connect cdn.example.com:443 </dev/
 - Secret 由 Nginx UI 加密存储；插件进程只在内存中使用解密后的值，不写磁盘、日志或插件 KV 存储。
 - `cert.deploy` 会让插件收到证书私钥。请限制 Nginx UI 配置目录、备份和宿主机的访问权限。
 - 保存目标时的 `deploy.validate` 证书上下文只含证书 PEM 和元数据，不含私钥；插件只读取 SAN。
-- `1.1.2` 只发布签名包；只安装来自可信发布者的签名包，并核对信任锚。
+- `1.1.3` 只发布签名包；只安装来自可信发布者的签名包，并核对信任锚。
 
 ## 厂商权限
 
@@ -470,11 +470,11 @@ bash scripts/pack.sh
 脚本从 `plugin.json` 读取 `id` 和 `version`，组装 `package/`（根目录为 `plugin.json`、`README.md`、`README.en.md`、`LICENSE`、`keys/primary.pub`、`keys/README.md`、`webapp/icon.png`、`dist/` 和 `locales/`），生成：
 
 ```text
-release/io.github.limuhua.cdn-cert-1.1.2.tar.gz
-release/io.github.limuhua.cdn-cert-1.1.2.tar.gz.sha256
+release/io.github.limuhua.cdn-cert-1.1.3.tar.gz
+release/io.github.limuhua.cdn-cert-1.1.3.tar.gz.sha256
 ```
 
-tar 使用显式文件列表，不产生 `./` 前缀、绝对路径、`..`、符号链接或硬链接；只包含公开的 `keys/primary.pub` 与 `keys/README.md`，不含任何私钥或备份。未签名中间包共 32 个条目（基础载荷 17 + `locales/` 目录 + 14 个 PO），只作为签名输入，`1.1.2` 不发布未签名包。
+tar 使用显式文件列表，不产生 `./` 前缀、绝对路径、`..`、符号链接或硬链接；只包含公开的 `keys/primary.pub` 与 `keys/README.md`，不含任何私钥或备份。未签名中间包共 32 个条目（基础载荷 17 + `locales/` 目录 + 14 个 PO），只作为签名输入，`1.1.3` 不发布未签名包。
 
 签名：
 
@@ -482,11 +482,11 @@ tar 使用显式文件列表，不产生 `./` 前缀、绝对路径、`..`、符
 KEY_DIR=/path/outside/repo SIGNER_DIR=/path/outside/repo bash scripts/sign.sh
 ```
 
-`KEY_DIR` 必须在仓库外，且包含 `signing.key`；`SIGNER_DIR` 默认等于 `KEY_DIR`，需包含 `plugin.signer` 和 `plugin.signer.minisig`。`scripts/sign.sh` 会先检查 `plugin.signer.minisig` 的 trusted comment 是否包含当前 manifest 的 `signer:<id>`，不匹配时直接失败；然后用 `nginx-ui plugin pack` 输出：
+`KEY_DIR` 必须在仓库外，且包含 `signing.key`；`SIGNER_DIR` 默认等于 `KEY_DIR`，需包含 `plugin.signer` 和 `plugin.signer.minisig`（仓库根目录已提交这两个公开证书文件，可设 `SIGNER_DIR=.`）。`scripts/sign.sh` 会先检查 `plugin.signer.minisig` 的 trusted comment 是否包含当前 manifest 的 `signer:<id>`，不匹配时直接失败；然后用 `nginx-ui plugin pack` 输出：
 
 ```text
-release/signed/io.github.limuhua.cdn-cert-1.1.2.tar.gz
-release/signed/io.github.limuhua.cdn-cert-1.1.2.tar.gz.sha256
+release/signed/io.github.limuhua.cdn-cert-1.1.3.tar.gz
+release/signed/io.github.limuhua.cdn-cert-1.1.3.tar.gz.sha256
 ```
 
 签名包共 37 个条目：未签名中间包 32 个，加 `keys/` 目录条目，以及 `plugin.signer`、`plugin.signer.minisig`、`plugin.sums`、`plugin.sums.minisig`。`plugin.sums` 共 27 行：11 个载荷普通文件 + 14 个 PO，再加 `plugin.signer` 和 `plugin.signer.minisig`。私钥必须保存在仓库外，绝不提交或发布；`keys/README.md` 记录了密钥认证、重认证命令和 `primary.pub` 信任锚。可用 `NGINX_UI` 指定 nginx-ui 可执行文件。
