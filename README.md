@@ -4,7 +4,7 @@
 
 Nginx UI 的 CDN 证书部署插件。Nginx UI 通过 `cert.deploy` 能力把证书、私钥和证书链交给插件，插件再把它们推送到所选 CDN 厂商的加速域名。
 
-当前版本 `1.1.1`，仅发布签名包，要求 Nginx UI ≥ 3.1.0。
+当前版本 `1.1.2`，仅发布签名包，要求 Nginx UI ≥ 3.2.0。
 
 ## 功能
 
@@ -48,7 +48,7 @@ Nginx UI 的 CDN 证书部署插件。Nginx UI 通过 `cert.deploy` 能力把证
 
 ## 安装
 
-`1.1.1` 只发布签名包，不提供未签名包；要求 Nginx UI ≥ 3.1.0（manifest `min_nginx_ui_version`）。
+`1.1.2` 只发布签名包，不提供未签名包；要求 Nginx UI ≥ 3.2.0（manifest `min_nginx_ui_version`）。
 
 签名包需要先把 `keys/primary.pub` 中以 `RW` 开头的那一行加入 **Preferences > Plugins > Trusted Publishers**，或在 `app.ini` 的 `[plugin]` 段设置：
 
@@ -61,14 +61,14 @@ AllowCommunityPlugins = true
 配置完成后，签名包按受信任的社区发布者安装，不需要 DeveloperMode：
 
 ```bash
-nginx-ui plugin install ./release/signed/io.github.limuhua.cdn-cert-1.1.1.tar.gz --enable --approve-permissions
+nginx-ui plugin install ./release/signed/io.github.limuhua.cdn-cert-1.1.2.tar.gz --enable --approve-permissions
 ```
 
-在界面中也可以打开 **Plugins > Install plugin**，上传同一个 `release/signed/io.github.limuhua.cdn-cert-1.1.1.tar.gz`，审阅并批准 `cert.deploy` 和 `network` 后启用插件。
+在界面中也可以打开 **Plugins > Install plugin**，上传同一个 `release/signed/io.github.limuhua.cdn-cert-1.1.2.tar.gz`，审阅并批准 `cert.deploy` 和 `network` 后启用插件。
 
 无效签名（例如打包后被修改）始终会被拒绝，DeveloperMode 也不会接受。
 
-旧 `1.1.0` 签名包仍保留在 `release/signed/`，仅作回退，与 `1.1.1` 使用相同的包结构和条目数。旧 `1.0.0` 包仍保留在 `release/` 与 `release/signed/`，仅作回退：未签名包 17 个条目、签名包 22 个条目（`plugin.sums` 13 行），不含本地化文件，也没有 `list` 控件和保存时 SAN 校验。新版本不再发布未签名包。
+旧 `1.1.1` 签名包仍保留在 `release/signed/`，仅作回退，与 `1.1.2` 使用相同的包结构和条目数。旧 `1.0.0` 包仍保留在 `release/` 与 `release/signed/`，仅作回退：未签名包 17 个条目、签名包 22 个条目（`plugin.sums` 13 行），不含本地化文件，也没有 `list` 控件和保存时 SAN 校验。新版本不再发布未签名包。
 
 ## 配置
 
@@ -211,7 +211,7 @@ openssl s_client -servername cdn.example.com -connect cdn.example.com:443 </dev/
 | `-32003`，字段 `cert_region` | 阿里云只允许留空、`cn-hangzhou`、`ap-southeast-1`；国内站和国际站不要混用。 |
 | `-32000` | 网络、代理、限流、超时或厂商内部错误。消息可能包含清洗后的厂商错误码或 HTTP 状态码；超时和取消消息不带错误码或状态码。单次 API 超时 30 秒，单次推送总超时 4 分钟。检查主机出网与代理设置。 |
 | `Invalid params`（`-32602`） | 证书与私钥不匹配、PEM 为空或无法解析，或目标类型不在插件注册表中。重新签发/重新选择证书后重试。 |
-| 界面看不到某个 CDN 目标 | 插件未启用、未批准 `cert.deploy` 权限，或 Nginx UI 版本低于 3.1.0（manifest 的 `min_nginx_ui_version`）。 |
+| 界面看不到某个 CDN 目标 | 插件未启用、未批准 `cert.deploy` 权限，或 Nginx UI 版本低于 3.2.0（manifest 的 `min_nginx_ui_version`）。 |
 | 保存失败只看到 “Failed to save data” | Nginx UI 3.0.9 的 toast 会覆盖插件的详细错误；3.1.0+ 已修复，升级即可。仅 3.0.9 需要 `patches/nginx-ui-3.0.9-plugin-toast.patch`。 |
 | 界面语言已切换，但试运行/推送成功消息仍为英文 | 预期行为：只有校验错误明细（缺少域名、SAN 未覆盖）随 `deploy.validate` / `deploy.push` 的 `locale` 本地化；成功消息、厂商错误和日志仍为英文。若明细也未本地化，确认宿主发送的是精确语言码（如 `zh_CN`，而不是 `zh-CN`）。 |
 | Cloudflare 自定义证书失败 | Zone 套餐不是 Business 或 Enterprise；升级套餐或改用其他目标。 |
@@ -246,7 +246,7 @@ openssl s_client -servername cdn.example.com -connect cdn.example.com:443 </dev/
 - Secret 由 Nginx UI 加密存储；插件进程只在内存中使用解密后的值，不写磁盘、日志或插件 KV 存储。
 - `cert.deploy` 会让插件收到证书私钥。请限制 Nginx UI 配置目录、备份和宿主机的访问权限。
 - 保存目标时的 `deploy.validate` 证书上下文只含证书 PEM 和元数据，不含私钥；插件只读取 SAN。
-- `1.1.1` 只发布签名包；只安装来自可信发布者的签名包，并核对信任锚。
+- `1.1.2` 只发布签名包；只安装来自可信发布者的签名包，并核对信任锚。
 
 ## 厂商权限
 
@@ -438,11 +438,11 @@ UCloud 存在 IAM 和 AccessKey 授权模型，但公开的 UCDN 文档没有列
 
 依赖：
 
-- Go >= 1.27.1（本地 SDK fork 的要求；`go.mod` 的 `replace` 指向 `third_party/plugin-sdk-go`）。
+- Go >= 1.27.1（`go.mod` 要求）；版本锁定在 `go.mod` / `go.sum`。
 - bash、tar，以及 `sha256sum`（macOS 上没有时，`scripts/pack.sh` 会回退到 `shasum -a 256`）。
 - 首次构建需要能下载 Go module；版本已锁定在 `go.mod` / `go.sum`。
 
-SDK 使用本地 fork `third_party/plugin-sdk-go`：上游 `v0.1.2` 的 `deploy.validate` 协议类型没有证书上下文字段，gRPC 解码会静默丢弃宿主传入的证书。上游纳入该字段后应删除 `go.mod` 的 `replace` 并放回 upstream；变更清单见 `third_party/README.md`。
+SDK 直接使用上游 `github.com/nginxui/plugin-sdk-go`（`go.mod` / `go.sum` 锁定提交 `9fb1e521`）：`deploy.validate` 的证书上下文与 `locale`、配置表单的 `list` 字段已并入上游，不再维护本地 fork。
 
 构建四个平台：
 
@@ -470,11 +470,11 @@ bash scripts/pack.sh
 脚本从 `plugin.json` 读取 `id` 和 `version`，组装 `package/`（根目录为 `plugin.json`、`README.md`、`README.en.md`、`LICENSE`、`keys/primary.pub`、`keys/README.md`、`webapp/icon.png`、`dist/` 和 `locales/`），生成：
 
 ```text
-release/io.github.limuhua.cdn-cert-1.1.1.tar.gz
-release/io.github.limuhua.cdn-cert-1.1.1.tar.gz.sha256
+release/io.github.limuhua.cdn-cert-1.1.2.tar.gz
+release/io.github.limuhua.cdn-cert-1.1.2.tar.gz.sha256
 ```
 
-tar 使用显式文件列表，不产生 `./` 前缀、绝对路径、`..`、符号链接或硬链接；只包含公开的 `keys/primary.pub` 与 `keys/README.md`，不含任何私钥或备份。未签名中间包共 32 个条目（基础载荷 17 + `locales/` 目录 + 14 个 PO），只作为签名输入，`1.1.1` 不发布未签名包。
+tar 使用显式文件列表，不产生 `./` 前缀、绝对路径、`..`、符号链接或硬链接；只包含公开的 `keys/primary.pub` 与 `keys/README.md`，不含任何私钥或备份。未签名中间包共 32 个条目（基础载荷 17 + `locales/` 目录 + 14 个 PO），只作为签名输入，`1.1.2` 不发布未签名包。
 
 签名：
 
@@ -485,8 +485,8 @@ KEY_DIR=/path/outside/repo SIGNER_DIR=/path/outside/repo bash scripts/sign.sh
 `KEY_DIR` 必须在仓库外，且包含 `signing.key`；`SIGNER_DIR` 默认等于 `KEY_DIR`，需包含 `plugin.signer` 和 `plugin.signer.minisig`。`scripts/sign.sh` 会先检查 `plugin.signer.minisig` 的 trusted comment 是否包含当前 manifest 的 `signer:<id>`，不匹配时直接失败；然后用 `nginx-ui plugin pack` 输出：
 
 ```text
-release/signed/io.github.limuhua.cdn-cert-1.1.1.tar.gz
-release/signed/io.github.limuhua.cdn-cert-1.1.1.tar.gz.sha256
+release/signed/io.github.limuhua.cdn-cert-1.1.2.tar.gz
+release/signed/io.github.limuhua.cdn-cert-1.1.2.tar.gz.sha256
 ```
 
 签名包共 37 个条目：未签名中间包 32 个，加 `keys/` 目录条目，以及 `plugin.signer`、`plugin.signer.minisig`、`plugin.sums`、`plugin.sums.minisig`。`plugin.sums` 共 27 行：11 个载荷普通文件 + 14 个 PO，再加 `plugin.signer` 和 `plugin.signer.minisig`。私钥必须保存在仓库外，绝不提交或发布；`keys/README.md` 记录了密钥认证、重认证命令和 `primary.pub` 信任锚。可用 `NGINX_UI` 指定 nginx-ui 可执行文件。

@@ -4,7 +4,7 @@
 
 CDN certificate deployment plugin for Nginx UI. Through the `cert.deploy` capability, Nginx UI hands the certificate, private key, and certificate chain to the plugin, which pushes them to the accelerated domains of the selected CDN provider.
 
-Current version `1.1.1` ships signed packages only and requires Nginx UI ≥ 3.1.0.
+Current version `1.1.2` ships signed packages only and requires Nginx UI ≥ 3.2.0.
 
 ## Features
 
@@ -48,7 +48,7 @@ Run a dry run on a test domain before a real push for every target, and verify t
 
 ## Installation
 
-`1.1.1` ships signed packages only; no unsigned package is provided. It requires Nginx UI ≥ 3.1.0 (`min_nginx_ui_version` in the manifest).
+`1.1.2` ships signed packages only; no unsigned package is provided. It requires Nginx UI ≥ 3.2.0 (`min_nginx_ui_version` in the manifest).
 
 First add the line starting with `RW` from `keys/primary.pub` to **Preferences > Plugins > Trusted Publishers**, or configure the `[plugin]` section of `app.ini`:
 
@@ -61,14 +61,14 @@ AllowCommunityPlugins = true
 The signed package then installs as a trusted community publisher without DeveloperMode:
 
 ```bash
-nginx-ui plugin install ./release/signed/io.github.limuhua.cdn-cert-1.1.1.tar.gz --enable --approve-permissions
+nginx-ui plugin install ./release/signed/io.github.limuhua.cdn-cert-1.1.2.tar.gz --enable --approve-permissions
 ```
 
-In the UI, open **Plugins > Install plugin** and upload the same `release/signed/io.github.limuhua.cdn-cert-1.1.1.tar.gz`; review and approve `cert.deploy` and `network`, then enable the plugin.
+In the UI, open **Plugins > Install plugin** and upload the same `release/signed/io.github.limuhua.cdn-cert-1.1.2.tar.gz`; review and approve `cert.deploy` and `network`, then enable the plugin.
 
 An invalid signature, such as a modified package, is always rejected; DeveloperMode does not accept it either.
 
-The old `1.1.0` signed package remains in `release/signed/` for rollback only, with the same package structure and entry counts as `1.1.1`. The old `1.0.0` packages remain in `release/` and `release/signed/` for rollback only: 17 entries unsigned, 22 entries signed (`plugin.sums` has 13 lines), without localization files, the `list` control, or save-time SAN validation. New releases no longer publish unsigned packages.
+The old `1.1.1` signed package remains in `release/signed/` for rollback only, with the same package structure and entry counts as `1.1.2`. The old `1.0.0` packages remain in `release/` and `release/signed/` for rollback only: 17 entries unsigned, 22 entries signed (`plugin.sums` has 13 lines), without localization files, the `list` control, or save-time SAN validation. New releases no longer publish unsigned packages.
 
 ## Configuration
 
@@ -211,7 +211,7 @@ openssl s_client -servername cdn.example.com -connect cdn.example.com:443 </dev/
 | `-32003` with field `cert_region` | Aliyun CDN accepts only empty, `cn-hangzhou`, or `ap-southeast-1`; do not mix domestic and international endpoints. |
 | `-32000` | Network, proxy, rate limit, timeout, or provider internal error. The message may include the sanitized provider error code or HTTP status; timeout and cancellation messages carry no code or status. A single API request times out after 30 seconds, and one push times out after 4 minutes. Check outbound network access and proxy settings. |
 | `Invalid params` (`-32602`) | The certificate and private key do not match, the PEM is empty or unparsable, or the target type is not registered in the plugin. Reissue or reselect the certificate and retry. |
-| No CDN target appears in the UI | The plugin is not enabled, the `cert.deploy` permission is not approved, or the Nginx UI version is older than 3.1.0 (`min_nginx_ui_version`). |
+| No CDN target appears in the UI | The plugin is not enabled, the `cert.deploy` permission is not approved, or the Nginx UI version is older than 3.2.0 (`min_nginx_ui_version`). |
 | Saving fails with only "Failed to save data" | Nginx UI 3.0.9 lets the toast overwrite the plugin's detailed error; 3.1.0+ fixes it, so upgrade. Only 3.0.9 needs `patches/nginx-ui-3.0.9-plugin-toast.patch`. |
 | UI language changed but dry-run/success messages remain English | Expected: only validation error details (missing domain, uncovered SAN) follow the `locale` of `deploy.validate` / `deploy.push`; success messages, provider errors, and logs stay English. If the details are untranslated too, confirm the host sends an exact code (for example `zh_CN`, not `zh-CN`). |
 | Cloudflare custom certificate fails | The Zone plan is not Business or Enterprise; upgrade the plan or use another target. |
@@ -246,7 +246,7 @@ An exact-only domain list uses only `cdn:DescribeCdnDomainDetail` and `cdn:SetCd
 - Secrets are encrypted by Nginx UI; the plugin process uses the decrypted values in memory only and does not write them to disk, logs, or plugin KV storage.
 - `cert.deploy` gives the plugin access to the certificate private key. Restrict access to the Nginx UI configuration directory, backups, and the host.
 - The `deploy.validate` certificate context sent when saving a target contains only the certificate PEM and metadata, never the private key; the plugin reads only the SAN.
-- `1.1.1` ships signed packages only; install only packages signed by a trusted publisher and verify the trust anchor.
+- `1.1.2` ships signed packages only; install only packages signed by a trusted publisher and verify the trust anchor.
 
 ## Provider permissions
 
@@ -438,11 +438,11 @@ Official policy reference: [CDN policy authorization](https://support.huaweiclou
 
 Requirements:
 
-- Go >= 1.27.1 (required by the local SDK fork; `go.mod` uses `replace` to point at `third_party/plugin-sdk-go`).
+- Go >= 1.27.1 (required by `go.mod`); versions are pinned in `go.mod` and `go.sum`.
 - bash, tar, and `sha256sum`; when `sha256sum` is unavailable on macOS, `scripts/pack.sh` falls back to `shasum -a 256`.
 - Network access for the first build to download Go modules; versions are locked in `go.mod` and `go.sum`.
 
-The SDK is a local fork in `third_party/plugin-sdk-go`: upstream `v0.1.2` has no certificate-context field in the `deploy.validate` protocol type, so gRPC decoding silently drops the host's certificate. When upstream adopts the field, remove the `replace` directive and switch back to upstream; the change list is in `third_party/README.md`.
+The SDK is the upstream `github.com/nginxui/plugin-sdk-go` module (pinned in `go.mod` / `go.sum` to commit `9fb1e521`): the certificate context and `locale` of `deploy.validate` and the `list` configuration field are part of upstream now, so the local fork is gone.
 
 Build all four platforms:
 
@@ -470,11 +470,11 @@ bash scripts/pack.sh
 The script reads `id` and `version` from `plugin.json`, assembles `package/` with `plugin.json`, `README.md`, `README.en.md`, `LICENSE`, `keys/primary.pub`, `keys/README.md`, `webapp/icon.png`, `dist/`, and `locales/` at the root, and produces:
 
 ```text
-release/io.github.limuhua.cdn-cert-1.1.1.tar.gz
-release/io.github.limuhua.cdn-cert-1.1.1.tar.gz.sha256
+release/io.github.limuhua.cdn-cert-1.1.2.tar.gz
+release/io.github.limuhua.cdn-cert-1.1.2.tar.gz.sha256
 ```
 
-The tar archive uses an explicit file list and contains no `./` prefixes, absolute paths, `..`, symlinks, or hard links. It includes only the public `keys/primary.pub` and `keys/README.md`, never private keys or backups. The unsigned intermediate package contains 32 entries (17 base payload + `locales/` directory + 14 PO files) and is used only as signing input; `1.1.1` does not publish an unsigned package.
+The tar archive uses an explicit file list and contains no `./` prefixes, absolute paths, `..`, symlinks, or hard links. It includes only the public `keys/primary.pub` and `keys/README.md`, never private keys or backups. The unsigned intermediate package contains 32 entries (17 base payload + `locales/` directory + 14 PO files) and is used only as signing input; `1.1.2` does not publish an unsigned package.
 
 Sign:
 
@@ -485,8 +485,8 @@ KEY_DIR=/path/outside/repo SIGNER_DIR=/path/outside/repo bash scripts/sign.sh
 `KEY_DIR` must be outside the repository and contain `signing.key`; `SIGNER_DIR` defaults to `KEY_DIR` and must contain `plugin.signer` and `plugin.signer.minisig`. `scripts/sign.sh` first checks that the trusted comment of `plugin.signer.minisig` contains `signer:<id>` for the current manifest and fails on a mismatch; it then runs `nginx-ui plugin pack` to produce:
 
 ```text
-release/signed/io.github.limuhua.cdn-cert-1.1.1.tar.gz
-release/signed/io.github.limuhua.cdn-cert-1.1.1.tar.gz.sha256
+release/signed/io.github.limuhua.cdn-cert-1.1.2.tar.gz
+release/signed/io.github.limuhua.cdn-cert-1.1.2.tar.gz.sha256
 ```
 
 The signed package contains 37 entries: the 32-entry unsigned intermediate package plus the `keys/` directory entry, `plugin.signer`, `plugin.signer.minisig`, `plugin.sums`, and `plugin.sums.minisig`. `plugin.sums` has 27 lines: 11 regular payload files + 14 PO files, plus `plugin.signer` and `plugin.signer.minisig`. Private keys must be stored outside the repository and never committed or published; `keys/README.md` documents key certification, re-certification commands, and the `primary.pub` trust anchor. Set `NGINX_UI` to override the nginx-ui executable.
