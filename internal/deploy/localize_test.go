@@ -104,7 +104,7 @@ func TestValidateLocalizesCoverageDetail(t *testing.T) {
 			}
 			handler := handlerWith(fake)
 
-			err := handler.ValidateWithCertificate(context.Background(), protocol.DeployValidateParams{
+			err := handler.ValidateRequest(context.Background(), sdk.DeployValidateRequest{
 				Kind:        "fake-kind",
 				Config:      map[string]string{},
 				Certificate: &sdk.DeployCertificateContext{Domains: []string{"a.example.com"}},
@@ -130,7 +130,7 @@ func TestValidateLocalizesWildcardCoverageDetail(t *testing.T) {
 	}
 	handler := handlerWith(fake)
 
-	err := handler.ValidateWithCertificate(context.Background(), protocol.DeployValidateParams{
+	err := handler.ValidateRequest(context.Background(), sdk.DeployValidateRequest{
 		Kind:        "fake-kind",
 		Config:      map[string]string{},
 		Certificate: &sdk.DeployCertificateContext{Domains: []string{"*.example.top"}},
@@ -168,7 +168,7 @@ func TestValidateLocalizesRequiredDomains(t *testing.T) {
 			}
 			handler := handlerWith(fake)
 
-			err := handler.ValidateWithCertificate(context.Background(), protocol.DeployValidateParams{
+			err := handler.ValidateRequest(context.Background(), sdk.DeployValidateRequest{
 				Kind:   "fake-kind",
 				Config: map[string]string{},
 				Locale: tc.locale,
@@ -181,7 +181,7 @@ func TestValidateLocalizesRequiredDomains(t *testing.T) {
 		t.Run("parse "+tc.name, func(t *testing.T) {
 			handler := handlerWith(aliyun.New())
 
-			err := handler.ValidateWithCertificate(context.Background(), protocol.DeployValidateParams{
+			err := handler.ValidateRequest(context.Background(), sdk.DeployValidateRequest{
 				Kind: aliyun.Kind,
 				Config: map[string]string{
 					target.FieldAccessKeyID:     "test-id",

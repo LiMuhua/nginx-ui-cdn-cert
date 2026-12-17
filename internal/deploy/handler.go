@@ -19,15 +19,15 @@ import (
 var deployTotalTimeout = 4 * time.Minute
 
 // Handler implements sdk.DeployHandler, sdk.DeployValidator and
-// sdk.DeployValidatorWithCertificate by dispatching to the provider
+// sdk.DeployRequestValidator by dispatching to the provider
 // registered for the request's target kind.
 type Handler struct {
 	providers map[string]provider.Provider
 }
 
 var (
-	_ sdk.DeployValidator                = (*Handler)(nil)
-	_ sdk.DeployValidatorWithCertificate = (*Handler)(nil)
+	_ sdk.DeployValidator        = (*Handler)(nil)
+	_ sdk.DeployRequestValidator = (*Handler)(nil)
 )
 
 // NewHandler returns a Handler with every vendor provider registered.
@@ -50,14 +50,14 @@ func (h *Handler) Validate(ctx context.Context, kind string, values map[string]s
 	return h.validate(ctx, protocol.DeployValidateParams{Kind: kind, Config: values})
 }
 
-// ValidateWithCertificate checks the target configuration and, when the host
+// ValidateRequest checks the target configuration and, when the host
 // sent a certificate context, that the configured CDN domains are covered by
 // that certificate. It never contacts a provider and never checks the private
 // key. The two fixed InvalidConfig details (a missing CDN domain and an
-// uncovered certificate entry) use params.Locale; other errors stay as their
+// uncovered certificate entry) use req.Locale; other errors stay as their
 // producer returned them.
-func (h *Handler) ValidateWithCertificate(ctx context.Context, params protocol.DeployValidateParams) error {
-	return h.validate(ctx, params)
+func (h *Handler) ValidateRequest(ctx context.Context, req sdk.DeployValidateRequest) error {
+	return h.validate(ctx, req)
 }
 
 func (h *Handler) validate(ctx context.Context, params protocol.DeployValidateParams) error {

@@ -12,7 +12,7 @@ import (
 	"github.com/limuhua/cdn-cert/internal/target"
 )
 
-func TestValidateWithCertificate(t *testing.T) {
+func TestValidateRequest(t *testing.T) {
 	const pemMalformed = "-----BEGIN CERTIFICATE-----\nnot base64\n-----END CERTIFICATE-----\n"
 
 	cases := []struct {
@@ -72,14 +72,14 @@ func TestValidateWithCertificate(t *testing.T) {
 			}
 			handler := handlerWith(fake)
 
-			err := handler.ValidateWithCertificate(context.Background(), protocol.DeployValidateParams{
+			err := handler.ValidateRequest(context.Background(), sdk.DeployValidateRequest{
 				Kind:        "fake-kind",
 				Config:      map[string]string{},
 				Certificate: tc.ctx,
 			})
 			if !tc.wantErr {
 				if err != nil {
-					t.Fatalf("ValidateWithCertificate returned %v", err)
+					t.Fatalf("ValidateRequest returned %v", err)
 				}
 				return
 			}
@@ -96,21 +96,21 @@ func TestValidateWithCertificate(t *testing.T) {
 	}
 }
 
-func TestValidateWithCertificateUnknownKind(t *testing.T) {
+func TestValidateRequestUnknownKind(t *testing.T) {
 	fake := &fakeProvider{kind: "fake-kind", label: "Fake CDN"}
 	handler := handlerWith(fake)
 
-	err := handler.ValidateWithCertificate(context.Background(), protocol.DeployValidateParams{
+	err := handler.ValidateRequest(context.Background(), sdk.DeployValidateRequest{
 		Kind: "not-a-kind",
 	})
 	providertest.AssertRPCErrorCode(t, err, protocol.CodeInvalidParams)
 }
 
-func TestValidateWithCertificateRequiresDomains(t *testing.T) {
+func TestValidateRequestRequiresDomains(t *testing.T) {
 	fake := &fakeProvider{kind: "fake-kind", label: "Fake CDN", domains: []string{}}
 	handler := handlerWith(fake)
 
-	err := handler.ValidateWithCertificate(context.Background(), protocol.DeployValidateParams{
+	err := handler.ValidateRequest(context.Background(), sdk.DeployValidateRequest{
 		Kind:        "fake-kind",
 		Certificate: &sdk.DeployCertificateContext{Domains: []string{"cdn.example.com"}},
 	})

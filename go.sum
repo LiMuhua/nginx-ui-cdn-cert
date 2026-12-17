@@ -4,8 +4,8 @@ github.com/golang/protobuf v1.5.4 h1:i7eJL8qZTpSEXOPTxNKhASYpMn+8e5Q6AdndVa1dWek
 github.com/golang/protobuf v1.5.4/go.mod h1:lnTiLA8Wa4RWRcIUkrtSVa5nRhsEGBg48fD6rSs7xps=
 github.com/google/go-cmp v0.7.0 h1:wk8382ETsv4JYUZwIsn6YpYiWiBsYLSJiTsyBybVuN8=
 github.com/google/go-cmp v0.7.0/go.mod h1:pXiqmnSA92OHEEa9HXL2W4E7lf9JzCmGVUdgjX3N/iU=
-github.com/nginxui/plugin-sdk-go v0.1.2 h1:gspVRKpN1C4kxr+8/JHbl0q5fttOQCMCTmpRsvP9PSI=
-github.com/nginxui/plugin-sdk-go v0.1.2/go.mod h1:DbtjWzaz23orat7jjiJu5vCGwU+vm1nMoxadAUweQDM=
+github.com/nginxui/plugin-sdk-go v0.1.3-0.20261216142233-9fb1e521058b h1:0422M2Z6aHr9k3fdPFRSiPOHi6y028hRZ7E4xzZ+vh4=
+github.com/nginxui/plugin-sdk-go v0.1.3-0.20261216142233-9fb1e521058b/go.mod h1:DbtjWzaz23orat7jjiJu5vCGwU+vm1nMoxadAUweQDM=
 golang.org/x/net v0.63.0 h1:HCoTmNh9EpD1PpK8gBNFY4gcTY4N+KQEO8ylfIKqFJ0=
 golang.org/x/net v0.63.0/go.mod h1:15JLg3IX1bLjHK264EZQEbIpTiR/KVLuo9CTRWd0pig=
 golang.org/x/sys v0.50.0 h1:dkKZEFTEKaLr1sjhs0WiKqoi8Jj5nHbS3Njmx1UoMJs=
