@@ -163,8 +163,8 @@ func (p *bunnyProvider) Push(ctx context.Context, cfg provider.Config, cert sdk.
 
 	client := p.client(c)
 
-	// Refresh the hostname list once before the loop; local state is then
-	// updated after each successful addHostname call.
+	// Refresh the hostname list once before the loop. The plugin only uploads
+	// and binds certificates; it never adds hostnames to the pull zone.
 	zone, err := client.getPullZone(ctx, c.PullZoneID)
 	if err != nil {
 		if ctx.Err() != nil {
@@ -180,7 +180,19 @@ func (p *bunnyProvider) Push(ctx context.Context, cfg provider.Config, cert sdk.
 		return provider.Result{}, provider.ErrDeployCanceled
 	}
 
-	hostnames := zone.hostnames
+	// Every configured hostname must already be attached to the pull zone.
+	// Validate the whole list before any write so a stale or mistyped entry
+	// cannot cause a partial certificate update or a new hostname attachment.
+	for i, domain := range c.CDNDomains {
+		if _, ok := zone.hostnames[domain]; !ok {
+			return provider.Result{}, &provider.DomainFailure{
+				Entry: i + 1,
+				Err: sdk.InvalidConfig(target.FieldCDNDomain,
+					"Bunny CDN pull zone does not contain this CDN domain. Add the hostname to the pull zone first"),
+			}
+		}
+	}
+
 	var result provider.Result
 	result.RequestID = zone.requestID
 
@@ -189,30 +201,6 @@ func (p *bunnyProvider) Push(ctx context.Context, cfg provider.Config, cert sdk.
 	certificateKey := base64.StdEncoding.EncodeToString([]byte(cert.PrivateKeyPEM))
 
 	for i, domain := range c.CDNDomains {
-		if ctx.Err() != nil {
-			return provider.Result{}, provider.ErrDeployCanceled
-		}
-		if _, ok := hostnames[domain]; !ok {
-			requestID, err := client.addHostname(ctx, c.PullZoneID, domain)
-			if err != nil {
-				if ctx.Err() != nil {
-					return provider.Result{}, provider.ErrDeployCanceled
-				}
-				failure, annotate := bunnyFailure(err, c.APIKey)
-				if annotate {
-					return provider.Result{}, &provider.DomainFailure{Entry: i + 1, Err: failure}
-				}
-				return provider.Result{}, failure
-			}
-			if ctx.Err() != nil {
-				return provider.Result{}, provider.ErrDeployCanceled
-			}
-			hostnames[domain] = false
-			if result.RequestID == "" {
-				result.RequestID = requestID
-			}
-		}
-
 		if ctx.Err() != nil {
 			return provider.Result{}, provider.ErrDeployCanceled
 		}
@@ -230,7 +218,6 @@ func (p *bunnyProvider) Push(ctx context.Context, cfg provider.Config, cert sdk.
 		if ctx.Err() != nil {
 			return provider.Result{}, provider.ErrDeployCanceled
 		}
-		hostnames[domain] = true
 		if result.RequestID == "" {
 			result.RequestID = requestID
 		}

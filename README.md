@@ -4,7 +4,7 @@
 
 Nginx UI 的 CDN 证书部署插件。Nginx UI 通过 `cert.deploy` 能力把证书、私钥和证书链交给插件，插件再把它们推送到所选 CDN 厂商的加速域名。
 
-当前版本 `1.1.3`，仅发布签名包，要求 Nginx UI ≥ 3.2.0。
+当前版本 `1.1.4`，仅发布签名包，要求 Nginx UI ≥ 3.2.0。
 
 ## 功能
 
@@ -30,7 +30,7 @@ Nginx UI 的 CDN 证书部署插件。Nginx UI 通过 `cert.deploy` 能力把证
 | `volcengine-cdn` | Volcengine CDN | `access_key_id`、`secret_access_key` | — | 先以 `Source=cdn_cert_hosting` 上传到 CDN 证书托管，再按域名部署证书。账号需先提交工单开通 CDN 证书托管；未开通时真实推送会失败。 |
 | `qiniu-cdn` | Qiniu CDN | `access_key`、`secret_key` | — | 证书上传走 `fusion.qiniuapi.com`，域名绑定走 `api.qiniu.com`。 |
 | `ucloud-cdn` | UCloud CDN | `public_key`、`private_key` | `project_id` | 通过 `GetUcdnDomainInfoList` 按 `PageIndex`（从 1 开始）分页读取全部域名。 |
-| `bunny-cdn` | Bunny CDN | `api_key`、`pull_zone_id` | — | 每个目标填写一个数字 Pull Zone ID。 |
+| `bunny-cdn` | Bunny CDN | `api_key`、`pull_zone_id` | — | 每个目标填写一个数字 Pull Zone ID。配置的域名必须已添加到该 Pull Zone；插件只上传并绑定证书，不会自动添加主机名。 |
 | `fastly-cdn` | Fastly CDN | `api_token` | `tls_configuration_id` | Token 需要 TLS 管理权限；TLS Configuration ID 留空时使用默认 TLS 配置。 |
 | `huawei-cdn` | Huawei Cloud CDN | `access_key_id`、`access_key_secret` | `enterprise_project_id` | `CDN.0414` 表示私钥格式不是 RSA；华为云官方仅支持 RSA 私钥。证书链问题会返回其他 `CDN.04xx` 码；插件对 `CDN.0402`–`CDN.0414` 统一映射为 `-32602`。 |
 
@@ -41,14 +41,14 @@ Nginx UI 的 CDN 证书部署插件。Nginx UI 通过 `cert.deploy` 能力把证
 1. 保存部署目标时，宿主调用 `deploy.validate`。目标绑定具体证书（`cert_id != 0`）时，宿主附带可选证书上下文（名称、SAN 域名、证书 PEM、到期时间，不含私钥）；插件只在本地校验配置域名被证书 SAN 覆盖，不联网、不检查私钥。`cert_id = 0`（绑定所有证书）或宿主未提供上下文时跳过保存时 SAN 校验。
 2. 证书在 Nginx UI 中签发、续期或手动推送时，Nginx UI 按绑定关系启动插件进程并调用 `deploy.push`。
 3. 插件解析目标配置。若存在阿里云通配符条目，先调用 `DescribeUserDomains` 拉取账号下的 CDN 域名并展开条目；仅精确域名配置会跳过这次联网。随后校验证书与私钥是否配对、证书是否覆盖所有实际域名；这项校验不联网。
-4. 对应的 provider 适配器用自己的签名协议调用厂商 CDN API：上传证书、查询域名状态并绑定 HTTPS 配置。试运行只调用只读查询接口；真实推送才会写入。
+4. 对应的 provider 适配器用自己的签名协议调用厂商 CDN API：上传证书、查询域名状态并绑定 HTTPS 配置。插件不会在厂商侧新增、绑定或删除域名/主机名。试运行只调用只读查询接口；真实推送才会写入。
 5. 域名按配置顺序串行处理；第一个失败即停止，不会继续处理后续域名。配置或 CDN 域名错误返回 `-32003`（`InvalidConfig`）；网络与厂商 5xx 错误返回 `-32000`（`Internal`）；证书/私钥无法解析或配对失败、以及未知目标，返回 `-32602`（`InvalidParams`）。失败针对具体条目时，字段为 `cdn_domain` 的 `-32003` 消息会标注 `entry N of M`；展开超过 100 个域名只报展开后的实际数量和 100 上限。
 6. Nginx UI 只在自动推送失败后按 30 秒、2 分钟、10 分钟重试；手动按需推送只尝试一次。单次 CDN API 请求超时 30 秒，单次 `deploy.push` 总超时 4 分钟，小于 Nginx UI 的 5 分钟等待。
 7. 成功和试运行消息只包含域名数量、到期时间、厂商公开状态与 RequestId。错误消息还可能包含出错字段名、`entry N of M`，以及清洗后的厂商错误码或 HTTP 状态码。消息和日志都不包含域名、凭据、私钥或证书内容；日志只写 stderr。
 
 ## 安装
 
-`1.1.3` 只发布签名包，不提供未签名包；要求 Nginx UI ≥ 3.2.0（manifest `min_nginx_ui_version`）。
+`1.1.4` 只发布签名包，不提供未签名包；要求 Nginx UI ≥ 3.2.0（manifest `min_nginx_ui_version`）。
 
 签名包需要先把 `keys/primary.pub` 中以 `RW` 开头的那一行加入 **Preferences > Plugins > Trusted Publishers**，或在 `app.ini` 的 `[plugin]` 段设置：
 
@@ -61,14 +61,14 @@ AllowCommunityPlugins = true
 配置完成后，签名包按受信任的社区发布者安装，不需要 DeveloperMode：
 
 ```bash
-nginx-ui plugin install ./release/signed/io.github.limuhua.cdn-cert-1.1.3.tar.gz --enable --approve-permissions
+nginx-ui plugin install ./release/signed/io.github.limuhua.cdn-cert-1.1.4.tar.gz --enable --approve-permissions
 ```
 
-在界面中也可以打开 **Plugins > Install plugin**，上传同一个 `release/signed/io.github.limuhua.cdn-cert-1.1.3.tar.gz`，审阅并批准 `cert.deploy` 和 `network` 后启用插件。
+在界面中也可以打开 **Plugins > Install plugin**，上传同一个 `release/signed/io.github.limuhua.cdn-cert-1.1.4.tar.gz`，审阅并批准 `cert.deploy` 和 `network` 后启用插件。
 
 无效签名（例如打包后被修改）始终会被拒绝，DeveloperMode 也不会接受。
 
-旧 `1.1.2`、`1.1.1` 签名包仍保留在 `release/signed/`，仅作回退，与 `1.1.3` 使用相同的包结构和条目数。旧 `1.0.0` 包仍保留在 `release/` 与 `release/signed/`，仅作回退：未签名包 17 个条目、签名包 22 个条目（`plugin.sums` 13 行），不含本地化文件，也没有 `list` 控件和保存时 SAN 校验。新版本不再发布未签名包。
+旧 `1.1.3`、`1.1.2`、`1.1.1` 签名包仍保留在 `release/signed/`，仅作回退，与 `1.1.4` 使用相同的包结构和条目数。旧 `1.0.0` 包仍保留在 `release/` 与 `release/signed/`，仅作回退：未签名包 17 个条目、签名包 22 个条目（`plugin.sums` 13 行），不含本地化文件，也没有 `list` 控件和保存时 SAN 校验。新版本不再发布未签名包。
 
 ## 配置
 
@@ -204,6 +204,7 @@ openssl s_client -servername cdn.example.com -connect cdn.example.com:443 </dev/
 | `-32003`，字段为凭据（如 `access_key_id`、`secret_id`、`api_token`） | 凭据为空、格式错误、已禁用，或账号没有对应 CDN 权限。检查密钥状态和最小权限策略。 |
 | `-32003`，字段 `access_key_secret` 等 Secret | Secret 不正确或服务器时钟偏差导致签名失败。核对 Secret，并确保系统时间与 NTP 同步。 |
 | `-32003`，字段 `cdn_domain`（推送或试运行） | 列表为空、超过 100 个、条目格式非法（含 IP、scheme、路径、其他厂商的通配符、格式错误的阿里云通配符、方括号）、域名未加入 CDN/未开启 HTTPS，或叶证书 SAN 不覆盖该条目。失败涉及具体条目时，消息会指出 `entry N of M`，不回显域名值。 |
+| Bunny 推送提示 `pull zone does not contain this CDN domain` | 配置的主机名尚未添加到对应 Pull Zone。插件只上传并绑定证书，不会自动添加主机名；先在 Bunny CDN 控制台把主机名加入 Pull Zone，再重新部署。 |
 | 保存目标时返回 `-32003`，字段 `cdn_domain` | 目标绑定的具体证书 SAN 未覆盖某个域名，或通配符条目缺少同名通配符 SAN。检查证书 SAN，或把目标改为绑定所有证书（`cert_id = 0`）。保存时校验不联网、不检查私钥。 |
 | `-32003`，阿里云通配符目标上字段为 `access_key_id` | RAM 策略缺少 `cdn:DescribeUserDomains`，通配符展开无法拉取账号域名。按“厂商权限”一节补上该动作。仅精确域名列表不会调用此接口，也不需要该动作。 |
 | `-32003`，阿里云通配符目标上字段为 `cdn_domain` | 通配符没有匹配到任何正常状态 CDN 域名，或展开后超过 100 个实际域名。检查 base 与账号、缩小通配范围，或等待新域名进入正常状态。零匹配消息会标明通配符条目，不回显域名；超限消息只报告展开后的实际数量和 100 上限。 |
@@ -246,7 +247,7 @@ openssl s_client -servername cdn.example.com -connect cdn.example.com:443 </dev/
 - Secret 由 Nginx UI 加密存储；插件进程只在内存中使用解密后的值，不写磁盘、日志或插件 KV 存储。
 - `cert.deploy` 会让插件收到证书私钥。请限制 Nginx UI 配置目录、备份和宿主机的访问权限。
 - 保存目标时的 `deploy.validate` 证书上下文只含证书 PEM 和元数据，不含私钥；插件只读取 SAN。
-- `1.1.3` 只发布签名包；只安装来自可信发布者的签名包，并核对信任锚。
+- `1.1.4` 只发布签名包；只安装来自可信发布者的签名包，并核对信任锚。
 
 ## 厂商权限
 
@@ -470,11 +471,11 @@ bash scripts/pack.sh
 脚本从 `plugin.json` 读取 `id` 和 `version`，组装 `package/`（根目录为 `plugin.json`、`README.md`、`README.en.md`、`LICENSE`、`keys/primary.pub`、`keys/README.md`、`webapp/icon.png`、`dist/` 和 `locales/`），生成：
 
 ```text
-release/io.github.limuhua.cdn-cert-1.1.3.tar.gz
-release/io.github.limuhua.cdn-cert-1.1.3.tar.gz.sha256
+release/io.github.limuhua.cdn-cert-1.1.4.tar.gz
+release/io.github.limuhua.cdn-cert-1.1.4.tar.gz.sha256
 ```
 
-tar 使用显式文件列表，不产生 `./` 前缀、绝对路径、`..`、符号链接或硬链接；只包含公开的 `keys/primary.pub` 与 `keys/README.md`，不含任何私钥或备份。未签名中间包共 32 个条目（基础载荷 17 + `locales/` 目录 + 14 个 PO），只作为签名输入，`1.1.3` 不发布未签名包。
+tar 使用显式文件列表，不产生 `./` 前缀、绝对路径、`..`、符号链接或硬链接；只包含公开的 `keys/primary.pub` 与 `keys/README.md`，不含任何私钥或备份。未签名中间包共 32 个条目（基础载荷 17 + `locales/` 目录 + 14 个 PO），只作为签名输入，`1.1.4` 不发布未签名包。`scripts/pack.sh` 与签名打包建议在 Linux/macOS（或 CI）上执行：Windows 文件系统不保留可执行位，打包后的四个可执行文件会是 0666 并触发 `plugin lint` 警告；仓库的 `.gitattributes` 统一使用 LF 换行。
 
 签名：
 
@@ -485,8 +486,8 @@ KEY_DIR=/path/outside/repo SIGNER_DIR=/path/outside/repo bash scripts/sign.sh
 `KEY_DIR` 必须在仓库外，且包含 `signing.key`；`SIGNER_DIR` 默认等于 `KEY_DIR`，需包含 `plugin.signer` 和 `plugin.signer.minisig`（仓库根目录已提交这两个公开证书文件，可设 `SIGNER_DIR=.`）。`scripts/sign.sh` 会先检查 `plugin.signer.minisig` 的 trusted comment 是否包含当前 manifest 的 `signer:<id>`，不匹配时直接失败；然后用 `nginx-ui plugin pack` 输出：
 
 ```text
-release/signed/io.github.limuhua.cdn-cert-1.1.3.tar.gz
-release/signed/io.github.limuhua.cdn-cert-1.1.3.tar.gz.sha256
+release/signed/io.github.limuhua.cdn-cert-1.1.4.tar.gz
+release/signed/io.github.limuhua.cdn-cert-1.1.4.tar.gz.sha256
 ```
 
 签名包共 37 个条目：未签名中间包 32 个，加 `keys/` 目录条目，以及 `plugin.signer`、`plugin.signer.minisig`、`plugin.sums`、`plugin.sums.minisig`。`plugin.sums` 共 27 行：11 个载荷普通文件 + 14 个 PO，再加 `plugin.signer` 和 `plugin.signer.minisig`。私钥必须保存在仓库外，绝不提交或发布；`keys/README.md` 记录了密钥认证、重认证命令和 `primary.pub` 信任锚。可用 `NGINX_UI` 指定 nginx-ui 可执行文件。

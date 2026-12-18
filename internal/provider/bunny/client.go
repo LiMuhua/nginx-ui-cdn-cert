@@ -29,10 +29,6 @@ func newBunnyClient(apiKey string, doer provider.HTTPDoer) *bunnyClient {
 	}
 }
 
-type bunnyAddHostnameRequest struct {
-	Hostname string `json:"Hostname"`
-}
-
 type bunnyAddCertificateRequest struct {
 	Hostname       string `json:"Hostname"`
 	Certificate    string `json:"Certificate"`
@@ -69,16 +65,6 @@ func (c *bunnyClient) getPullZone(ctx context.Context, pullZoneID string) (*bunn
 		}
 	}
 	return zone, nil
-}
-
-func (c *bunnyClient) addHostname(ctx context.Context, pullZoneID, domain string) (string, error) {
-	path := "/pullzone/" + url.PathEscape(pullZoneID) + "/addHostname"
-	payload := bunnyAddHostnameRequest{Hostname: domain}
-	_, requestID, err := c.call(ctx, http.MethodPost, path, payload, true)
-	if err != nil {
-		return "", err
-	}
-	return requestID, nil
 }
 
 func (c *bunnyClient) addCertificate(ctx context.Context, pullZoneID, domain, certificate, certificateKey string) (string, error) {

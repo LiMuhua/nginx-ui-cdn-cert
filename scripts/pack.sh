@@ -33,6 +33,12 @@ if [ -z "$version" ] || [ -z "$id" ]; then
 	exit 1
 fi
 
+case "$(uname -s)" in
+MINGW* | MSYS* | CYGWIN*)
+	echo "warning: packing on Windows cannot preserve executable bits; run scripts/pack.sh on Linux/macOS for release packages" >&2
+	;;
+esac
+
 # Check every executable path declared in the manifest exists.
 while IFS= read -r executable; do
 	if [ -z "$executable" ]; then
