@@ -15,7 +15,7 @@ Version `1.1.5` ships signed packages only and requires Nginx UI ≥ 3.2.0 (`min
 - Save-time SAN validation for a bound certificate; push-time validation of the key pair and SAN coverage.
 - Dry run with read-only APIs; idempotent retry (a retry pushes the full list; domains already using the same certificate still succeed).
 - Certificate, private key, and credentials stay in process memory; they are never written to disk or plugin KV storage.
-- UI text in 15 languages; validation error details follow the host locale; dry-run/success messages and stderr logs stay English.
+- UI text in 16 languages; validation error details follow the host locale; dry-run/success messages and stderr logs stay English.
 
 ## Supported providers
 
@@ -275,9 +275,9 @@ All four executables are static binaries built with `CGO_ENABLED=0`, and their p
 
 ## Localization
 
-Plugin text covers 15 languages: English as the source (msgid), plus 14 non-English translations: `zh_CN`, `zh_TW`, `fr_FR`, `es`, `de_DE`, `ru_RU`, `vi_VN`, `ko_KR`, `tr_TR`, `ar`, `uk_UA`, `ja_JP`, `pt_PT`, and `it_IT`.
+Plugin text covers 16 languages: English as the source (msgid), plus 15 non-English translations: `zh_CN`, `zh_TW`, `fr_FR`, `es`, `de_DE`, `ru_RU`, `vi_VN`, `ko_KR`, `tr_TR`, `ar`, `uk_UA`, `ja_JP`, `pt_PT`, `it_IT`, and `sv_SE`.
 
-- The 14 translation files live in `locales/<locale>.po`; the manifest points at the directory with `content.locales = "locales"`.
+- The 15 translation files live in `locales/<locale>.po`; the manifest points at the directory with `content.locales = "locales"`.
 - Localization covers target names, field `display_name` / `help_text`, and the plugin name, description, and permission reasons in the manifest `i18n`; missing languages fall back to English.
 - `deploy.validate` / `deploy.push` requests carry the host UI `Locale` (for example `zh_CN`); the plugin translates only two fixed 55204 details: a missing CDN domain, and a certificate SAN that does not cover entry N of M. Codes match exactly; empty, unknown or unsupported values (including `zh-CN`) fall back to English.
 - Dry-run/success messages, provider API/network errors, other dynamic errors, and stderr logs remain English; host template text is never translated by the plugin.
