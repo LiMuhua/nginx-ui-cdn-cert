@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
@@ -20,7 +21,7 @@ const (
 	// MaxResponseBytes bounds how much of a CDN API response is read.
 	MaxResponseBytes = 4 << 20
 	// UserAgent is the shared HTTP user agent for CDN API calls.
-	UserAgent = "nginx-ui-cdn-cert/1.1.4"
+	UserAgent = "nginx-ui-cdn-cert/1.1.5"
 
 	connectTimeout   = 10 * time.Second
 	idleConnTimeout  = 90 * time.Second
@@ -93,6 +94,9 @@ func ReadAPIResponse(resp *http.Response) ([]byte, error) {
 
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, MaxResponseBytes+1))
 	if err != nil {
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return nil, err
+		}
 		return nil, errors.New("CDN API response could not be read")
 	}
 	if len(raw) > MaxResponseBytes {

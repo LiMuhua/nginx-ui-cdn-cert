@@ -1,11 +1,13 @@
 package volcengine
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
 
 	sdk "github.com/nginxui/plugin-sdk-go"
+	"github.com/nginxui/plugin-sdk-go/protocol"
 
 	"github.com/limuhua/cdn-cert/internal/provider"
 	"github.com/limuhua/cdn-cert/internal/target"
@@ -79,6 +81,11 @@ func volcengineFailure(err error, accessKeyID string) (error, bool) {
 	if err == nil {
 		return nil, false
 	}
+	// A per-call context deadline or cancellation is reported as a canceled
+	// deploy even when the outer deploy timeout is still alive.
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+		return provider.ErrDeployCanceled, false
+	}
 
 	info := volcengineErrorInfo{}
 	var apiErr *volcengineAPIError
@@ -119,6 +126,85 @@ func volcengineFailure(err error, accessKeyID string) (error, bool) {
 			volcengineCredentialMessage(target.FieldAccessKeyID, info.code)), false
 	}
 	return sdk.Internal(provider.RemoteFailureText(Label, info.code, info.statusCode)), false
+}
+
+// volcengineListFailureReason returns a fixed, non-sensitive reason token for
+// a ListCdnDomains client error that is not a classified volcengineAPIError.
+// Unknown errors, including transport failures, collapse to request_error so
+// no remote message, domain or credential can reach the log.
+func volcengineListFailureReason(err error) string {
+	switch {
+	case errors.Is(err, errVolcenginePaginationLimit):
+		return "pagination_limit"
+	case errors.Is(err, errVolcenginePageNumberMismatch):
+		return "page_number_mismatch"
+	case errors.Is(err, errVolcenginePageSizeMismatch):
+		return "page_size_mismatch"
+	case errors.Is(err, errVolcenginePaginationRepeat):
+		return "pagination_repeat"
+	case errors.Is(err, errVolcenginePaginationIncomplete):
+		return "pagination_incomplete"
+	case errors.Is(err, errVolcengineTotalCountInvalid):
+		return "total_count_invalid"
+	case errors.Is(err, errVolcengineResponseTooLarge), errors.Is(err, provider.ErrResponseTooLarge):
+		return "response_too_large"
+	case errors.Is(err, errVolcengineUnreadable), errors.Is(err, provider.ErrUnreadable):
+		return "unreadable_response"
+	default:
+		return "request_error"
+	}
+}
+
+// listAllDomainsInternalMessage maps the list-specific client sentinels to
+// explicit Internal texts. The messages never include a remote message,
+// request value, AccessKey or domain.
+func listAllDomainsInternalMessage(err error) (string, bool) {
+	switch {
+	case errors.Is(err, errVolcenginePaginationLimit):
+		return "Volcengine CDN domain list exceeded the pagination limit; wildcard expansion cannot continue", true
+	case errors.Is(err, errVolcenginePageNumberMismatch):
+		return "Volcengine CDN domain list returned an unexpected page number; wildcard expansion cannot continue", true
+	case errors.Is(err, errVolcenginePageSizeMismatch):
+		return "Volcengine CDN domain list returned an unexpected page size; wildcard expansion cannot continue", true
+	case errors.Is(err, errVolcenginePaginationRepeat):
+		return "Volcengine CDN domain list returned a repeated page; wildcard expansion cannot continue", true
+	case errors.Is(err, errVolcenginePaginationIncomplete):
+		return "Volcengine CDN domain list ended before all domains were listed; wildcard expansion cannot continue", true
+	case errors.Is(err, errVolcengineTotalCountInvalid):
+		return "Volcengine CDN domain list reported an inconsistent total count; wildcard expansion cannot continue", true
+	case errors.Is(err, errVolcengineResponseTooLarge), errors.Is(err, provider.ErrResponseTooLarge):
+		return "Volcengine CDN domain list response exceeded the size limit; wildcard expansion cannot continue", true
+	case errors.Is(err, errVolcengineUnreadable), errors.Is(err, provider.ErrUnreadable):
+		return "Volcengine CDN domain list response was unreadable; wildcard expansion cannot continue", true
+	}
+	return "", false
+}
+
+// listAllDomainsFailure maps a ListCdnDomains client error during wildcard
+// expansion. List-specific sentinels become explicit Internal errors. Other
+// errors use the shared mapper, ignoring its domain-annotation flag because
+// the expanded list does not exist yet. A credential InvalidConfig error gets
+// a hint that the extra CDN:ListCdnDomains permission is required. The text
+// never includes the AccessKey, Secret AccessKey, remote message or any domain.
+func listAllDomainsFailure(err error, accessKeyID string) error {
+	if message, ok := listAllDomainsInternalMessage(err); ok {
+		sdk.Warnf("Volcengine CDN domain list failed provider=%s reason=%s", Kind, volcengineListFailureReason(err))
+		return sdk.Internal(message)
+	}
+	mapped, _ := volcengineFailure(err, accessKeyID)
+	var rpcErr *protocol.Error
+	if !errors.As(mapped, &rpcErr) || rpcErr.Code != protocol.CodeInvalidConfig {
+		return mapped
+	}
+	data, ok := rpcErr.Data.(protocol.InvalidConfigData)
+	if !ok || (data.Field != target.FieldAccessKeyID && data.Field != fieldVolcengineSecretAccessKey) {
+		return mapped
+	}
+	return &protocol.Error{
+		Code:    rpcErr.Code,
+		Message: rpcErr.Message + ". Expanding wildcard CDN domains also requires the CDN:ListCdnDomains permission.",
+		Data:    rpcErr.Data,
+	}
 }
 
 func volcengineCredentialMessage(field, code string) string {

@@ -10,11 +10,29 @@ import (
 	"net/http"
 	"net/url"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/limuhua/cdn-cert/internal/provider"
 	"github.com/limuhua/cdn-cert/internal/target"
+)
+
+const (
+	huaweiListPageSize = 100
+
+	// huaweiListMaxPagesDefault caps account domain pagination so a
+	// misbehaving endpoint cannot loop forever.
+	huaweiListMaxPagesDefault = 1000
+)
+
+var (
+	errHuaweiListUnreadable           = errors.New("Huawei Cloud CDN domain list response was unreadable")
+	errHuaweiListResponseTooLarge     = errors.New("Huawei Cloud CDN domain list response exceeded the size limit")
+	errHuaweiListPaginationLimit      = errors.New("Huawei Cloud CDN domain list exceeded the pagination limit")
+	errHuaweiListPaginationRepeat     = errors.New("Huawei Cloud CDN domain list returned a page without new domains")
+	errHuaweiListPaginationIncomplete = errors.New("Huawei Cloud CDN domain list ended before the reported total number")
+	errHuaweiListTotalInvalid         = errors.New("Huawei Cloud CDN domain list reported an inconsistent total count")
 )
 
 type huaweiDomainDetail struct {
@@ -30,6 +48,10 @@ type huaweiClient struct {
 	secretKey string
 	doer      provider.HTTPDoer
 	now       func() time.Time
+	// maxPages is the account domain pagination cap; tests shrink it through
+	// the field, so they do not mutate shared state. Production clients use
+	// the 1000-page default.
+	maxPages int
 }
 
 func newHuaweiClient(accessKey, secretKey string, doer provider.HTTPDoer) *huaweiClient {
@@ -39,6 +61,7 @@ func newHuaweiClient(accessKey, secretKey string, doer provider.HTTPDoer) *huawe
 		secretKey: secretKey,
 		doer:      doer,
 		now:       time.Now,
+		maxPages:  huaweiListMaxPagesDefault,
 	}
 }
 
@@ -216,6 +239,164 @@ func huaweiRedirectTypeValue(redirectType string) string {
 		return "https"
 	}
 	return "http"
+}
+
+type huaweiDomainListEntry struct {
+	DomainName   string `json:"domain_name"`
+	DomainStatus string `json:"domain_status"`
+}
+
+// huaweiDomains is the collected result of ListDomains. Only online domains
+// are retained for wildcard matching; domains in other statuses are skipped
+// until enabled or fixed in the Huawei Cloud CDN console. The domain names
+// are used only for matching and are never logged or returned to the user.
+// The list is normalized and de-duplicated once here so callers do not have
+// to normalize the whole account again for each wildcard entry.
+type huaweiDomains struct {
+	requestID string
+	domains   []string
+}
+
+// listDomains lists every CDN domain of the account with page_size/page_number
+// pagination. Each page is checked for consistency: total must be
+// non-negative, must be present when the page contains domains, must stay the
+// same across pages, and must not contradict the returned entries. A short but
+// non-empty page is valid and pagination continues; the call fails when an
+// empty page arrives before total, when a page adds no new domains before
+// total is reached, or when the page cap is reached with domains still
+// missing. Pagination stops at total or the hard page cap that keeps a
+// misbehaving endpoint from looping forever.
+//
+// Only domains whose domain_status is "online" (case-insensitive) participate
+// in matching. Non-online domains are kept out of the match list and must be
+// enabled or fixed in the console first.
+func (c *huaweiClient) listDomains(ctx context.Context, enterpriseProjectID string) (huaweiDomains, error) {
+	var list huaweiDomains
+	seen := make(map[string]struct{})
+	reportedTotal := -1
+	maxPages := c.maxPages
+	if maxPages <= 0 {
+		maxPages = huaweiListMaxPagesDefault
+	}
+	for page := 1; page <= maxPages; page++ {
+		if err := ctx.Err(); err != nil {
+			return huaweiDomains{}, err
+		}
+
+		query := url.Values{}
+		query.Set("page_size", strconv.Itoa(huaweiListPageSize))
+		query.Set("page_number", strconv.Itoa(page))
+		if enterpriseProjectID != "" {
+			query.Set(fieldEnterpriseProjectID, enterpriseProjectID)
+		}
+		raw, requestID, err := c.call(ctx, http.MethodGet, huaweiListPath, query, nil)
+		if err != nil {
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return huaweiDomains{}, ctxErr
+			}
+			return huaweiDomains{}, mapHuaweiListClientError(err)
+		}
+		if len(bytes.TrimSpace(raw)) == 0 {
+			return huaweiDomains{}, errHuaweiListUnreadable
+		}
+
+		var body struct {
+			Total   *int                     `json:"total"`
+			Domains *[]huaweiDomainListEntry `json:"domains"`
+		}
+		if err := json.Unmarshal(raw, &body); err != nil {
+			return huaweiDomains{}, errHuaweiListUnreadable
+		}
+		if body.Total == nil && body.Domains == nil {
+			return huaweiDomains{}, errHuaweiListUnreadable
+		}
+		if list.requestID == "" {
+			list.requestID = requestID
+		}
+
+		var items []huaweiDomainListEntry
+		if body.Domains != nil {
+			items = *body.Domains
+		}
+		// total is the reported size of the account list. A negative value is
+		// inconsistent on any page, so it never means an empty account. A
+		// missing total is invalid when the page contains domains and is
+		// otherwise treated as zero for an empty account.
+		total := 0
+		if body.Total != nil {
+			total = *body.Total
+		}
+		if total < 0 {
+			return huaweiDomains{}, errHuaweiListTotalInvalid
+		}
+		if body.Total == nil && len(items) > 0 {
+			return huaweiDomains{}, errHuaweiListTotalInvalid
+		}
+		if reportedTotal < 0 {
+			reportedTotal = total
+		} else if total != reportedTotal {
+			return huaweiDomains{}, errHuaweiListTotalInvalid
+		}
+
+		if body.Domains == nil {
+			if page == 1 && total == 0 {
+				return list, nil
+			}
+			return huaweiDomains{}, errHuaweiListUnreadable
+		}
+		if len(items) == 0 {
+			if page == 1 && total == 0 {
+				return list, nil
+			}
+			return huaweiDomains{}, errHuaweiListPaginationIncomplete
+		}
+		if total == 0 {
+			return huaweiDomains{}, errHuaweiListTotalInvalid
+		}
+
+		newDomains := 0
+		for _, item := range items {
+			domain := target.NormalizeDomain(item.DomainName)
+			if _, ok := seen[domain]; ok {
+				continue
+			}
+			seen[domain] = struct{}{}
+			newDomains++
+			if domain != "" && strings.EqualFold(strings.TrimSpace(item.DomainStatus), "online") {
+				list.domains = append(list.domains, domain)
+			}
+		}
+		if len(seen) > reportedTotal {
+			return huaweiDomains{}, errHuaweiListTotalInvalid
+		}
+		if newDomains == 0 {
+			// A non-empty page that adds nothing means the endpoint is
+			// repeating the same page; fail instead of looping or returning a
+			// list shorter than total.
+			if len(seen) >= reportedTotal {
+				return list, nil
+			}
+			return huaweiDomains{}, errHuaweiListPaginationRepeat
+		}
+		if len(seen) >= reportedTotal {
+			return list, nil
+		}
+	}
+	return huaweiDomains{}, errHuaweiListPaginationLimit
+}
+
+// mapHuaweiListClientError maps transport-level response sentinels to the
+// domain-list sentinels so list failures get explicit messages and log reason
+// tokens instead of generic request errors.
+func mapHuaweiListClientError(err error) error {
+	switch {
+	case errors.Is(err, provider.ErrResponseTooLarge):
+		return errHuaweiListResponseTooLarge
+	case errors.Is(err, provider.ErrUnreadable):
+		return errHuaweiListUnreadable
+	default:
+		return err
+	}
 }
 
 func (c *huaweiClient) describeDomain(ctx context.Context, domain, enterpriseProjectID string) (*huaweiDomainDetail, error) {

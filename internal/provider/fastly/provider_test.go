@@ -67,6 +67,18 @@ func fastlyConfigurationsResponse(requestID string, ids ...string) *http.Respons
 	return fastlyJSONResponse(http.StatusOK, requestID, map[string]any{"data": values})
 }
 
+func fastlyConfigurationsPageResponse(requestID string, totalPages int, ids ...string) *http.Response {
+	values := []any{}
+	for _, id := range ids {
+		values = append(values, map[string]any{"id": id, "type": "tls_configuration"})
+	}
+	body := map[string]any{"data": values}
+	if totalPages > 0 {
+		body["meta"] = map[string]any{"total_pages": totalPages}
+	}
+	return fastlyJSONResponse(http.StatusOK, requestID, body)
+}
+
 func fastlyCertificateResource(id, serial, notAfter string) map[string]any {
 	return map[string]any{
 		"id":   id,
@@ -889,7 +901,7 @@ func TestFastlyActivationFilterUsesConfiguredDomains(t *testing.T) {
 		fastlyJSONResponse(http.StatusOK, "req-key", map[string]any{
 			"data": map[string]any{"id": "key-1", "type": "tls_private_key"},
 		}),
-		fastlyCertificateCreateResponse("req-cert", "cert-new", "*.example.com"),
+		fastlyCertificateCreateResponse("req-cert", "cert-new", "*.other.example.com"),
 		fastlyMutationResponse(http.StatusOK, "req-create"),
 	}}
 	p := fastlyNewProvider(fake)

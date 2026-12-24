@@ -1,12 +1,14 @@
 package baidu
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
 	"strings"
 
 	sdk "github.com/nginxui/plugin-sdk-go"
+	"github.com/nginxui/plugin-sdk-go/protocol"
 
 	"github.com/limuhua/cdn-cert/internal/provider"
 	"github.com/limuhua/cdn-cert/internal/target"
@@ -55,6 +57,11 @@ func baiduFailure(err error, accessKeyID string) (error, bool) {
 	if err == nil {
 		return nil, false
 	}
+	// A per-call context deadline or cancellation is reported as a canceled
+	// deploy even when the outer deploy timeout is still alive.
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+		return provider.ErrDeployCanceled, false
+	}
 
 	info := baiduErrorInfo{}
 	var apiErr *baiduAPIError
@@ -89,6 +96,27 @@ func baiduFailure(err error, accessKeyID string) (error, bool) {
 			baiduCredentialMessage(target.FieldAccessKeyID, info.code)), false
 	}
 	return sdk.Internal(provider.RemoteFailureText(Label, info.code, info.statusCode)), false
+}
+
+// baiduListDomainsFailure maps a QueryDomainList client error used by
+// wildcard expansion. A credential or permission failure keeps its credential
+// field and gains a hint naming the IAM action and resource wildcard
+// expansion needs. The text never includes a credential or any domain.
+func baiduListDomainsFailure(err error, accessKeyID string) error {
+	mapped, _ := baiduFailure(err, accessKeyID)
+	var rpcErr *protocol.Error
+	if !errors.As(mapped, &rpcErr) || rpcErr.Code != protocol.CodeInvalidConfig {
+		return mapped
+	}
+	data, ok := rpcErr.Data.(protocol.InvalidConfigData)
+	if !ok || (data.Field != target.FieldAccessKeyID && data.Field != fieldBaiduSecretAccessKey) {
+		return mapped
+	}
+	return &protocol.Error{
+		Code:    rpcErr.Code,
+		Message: rpcErr.Message + ". Expanding wildcard CDN domains also requires the QueryDomainList IAM permission on domain/*.",
+		Data:    rpcErr.Data,
+	}
 }
 
 func baiduCredentialMessage(field, code string) string {

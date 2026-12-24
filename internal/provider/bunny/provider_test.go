@@ -5,7 +5,9 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -57,17 +59,26 @@ func bunnyJSONResponse(status int, requestID string, value any) *http.Response {
 }
 
 type bunnyTestHostname struct {
-	value          string
-	hasCertificate bool
+	value             string
+	hasCertificate    bool
+	isSystemHostname  bool
+	isManagedHostname bool
 }
 
 func bunnyPullZoneResponse(requestID string, hostnames []bunnyTestHostname) *http.Response {
 	values := []any{}
 	for _, hostname := range hostnames {
-		values = append(values, map[string]any{
+		entry := map[string]any{
 			"Value":          hostname.value,
 			"HasCertificate": hostname.hasCertificate,
-		})
+		}
+		if hostname.isSystemHostname {
+			entry["IsSystemHostname"] = true
+		}
+		if hostname.isManagedHostname {
+			entry["IsManagedHostname"] = true
+		}
+		values = append(values, entry)
 	}
 	return bunnyJSONResponse(http.StatusOK, requestID, map[string]any{"Hostnames": values})
 }
@@ -637,5 +648,650 @@ func TestBunnyConfigValidation(t *testing.T) {
 			_, err := parseBunnyConfig(tc.values)
 			providertest.AssertInvalidConfigError(t, err, tc.field)
 		})
+	}
+}
+
+func TestBunnyConfigWildcardParsing(t *testing.T) {
+	t.Run("accepts wildcards", func(t *testing.T) {
+		cases := []struct {
+			name string
+			raw  string
+			want []string
+		}{
+			{name: "single wildcard", raw: "*.example.com", want: []string{"*.example.com"}},
+			{name: "mixed exact and wildcard", raw: "a.example.com, *.EXAMPLE.com.", want: []string{"a.example.com", "*.example.com"}},
+			{name: "json array", raw: `["*.example.com", "www.example.org"]`, want: []string{"*.example.com", "www.example.org"}},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				values := bunnyValues()
+				values[target.FieldCDNDomain] = tc.raw
+				cfg := mustBunnyConfig(t, values)
+				if !slices.Equal(cfg.CDNDomains, tc.want) {
+					t.Fatalf("CDNDomains = %v, want %v", cfg.CDNDomains, tc.want)
+				}
+				if cfg.expansion.Active() || cfg.client != nil || cfg.zone != nil {
+					t.Fatalf("parsed wildcard config carries deployment state")
+				}
+			})
+		}
+	})
+
+	t.Run("rejects malformed wildcards", func(t *testing.T) {
+		cases := []struct {
+			name string
+			raw  string
+		}{
+			{name: "missing leading dot", raw: "*example.com"},
+			{name: "wildcard not first label", raw: "a.*.example.com"},
+			{name: "embedded wildcard", raw: "foo*.example.com"},
+			{name: "two wildcards", raw: "**.example.com"},
+			{name: "single base label", raw: "*.com"},
+			{name: "empty base", raw: "*."},
+			{name: "bare star", raw: "*"},
+			{name: "empty label in base", raw: "*.example..com"},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				values := bunnyValues()
+				values[target.FieldCDNDomain] = tc.raw
+				_, err := parseBunnyConfig(values)
+				providertest.AssertInvalidConfigError(t, err, target.FieldCDNDomain)
+			})
+		}
+	})
+}
+
+func TestBunnyExpandConfigWithoutWildcardSkipsBunny(t *testing.T) {
+	fake := &providertest.FakeJSONCDN{}
+	doers := 0
+	p := &bunnyProvider{newDoer: func() provider.HTTPDoer {
+		doers++
+		return fake
+	}}
+	cfg := mustBunnyConfig(t, bunnyValues())
+
+	expanded, err := p.ExpandConfig(context.Background(), cfg)
+	if err != nil {
+		t.Fatalf("ExpandConfig returned %v", err)
+	}
+	if doers != 0 || len(fake.Calls) != 0 {
+		t.Fatalf("ExpandConfig used the API for an exact-only config: doers=%d calls=%d", doers, len(fake.Calls))
+	}
+	got, ok := expanded.(bunnyConfig)
+	if !ok {
+		t.Fatalf("ExpandConfig returned %T", expanded)
+	}
+	if !slices.Equal(got.CDNDomains, []string{"cdn.example.com"}) {
+		t.Fatalf("expanded domains = %v, want the parsed config unchanged", got.CDNDomains)
+	}
+	if got.expansion.Active() || got.client != nil || got.zone != nil {
+		t.Fatalf("exact-only ExpandConfig attached deployment state")
+	}
+}
+
+func TestBunnyExpandConfigMatchesSortsAndDeduplicates(t *testing.T) {
+	values := bunnyValues()
+	values[target.FieldCDNDomain] = "b.example.com, *.example.com, *.other.test"
+	fake := &providertest.FakeJSONCDN{Responses: []*http.Response{
+		bunnyPullZoneResponse("req-expand", []bunnyTestHostname{
+			{value: "c.example.com"},
+			{value: "a.example.com"},
+			{value: "b.example.com"},
+			{value: "  A.EXAMPLE.COM.  "},
+			{value: "deep.a.example.com"},
+			{value: "z.other.test"},
+			{value: "x.other.test"},
+			{value: "not-example.com"},
+		}),
+	}}
+	p := withFakeJSON(fake)
+
+	expanded, err := p.ExpandConfig(context.Background(), mustBunnyConfig(t, values))
+	if err != nil {
+		t.Fatalf("ExpandConfig returned %v", err)
+	}
+	cfg, ok := expanded.(bunnyConfig)
+	if !ok {
+		t.Fatalf("ExpandConfig returned %T", expanded)
+	}
+	want := []string{"b.example.com", "a.example.com", "c.example.com", "x.other.test", "z.other.test"}
+	if !slices.Equal(cfg.CDNDomains, want) {
+		t.Fatalf("expanded domains = %v, want %v", cfg.CDNDomains, want)
+	}
+	if !cfg.expansion.Active() {
+		t.Fatalf("expansion is not active")
+	}
+	if cfg.zone == nil || cfg.client == nil {
+		t.Fatalf("ExpandConfig did not cache the client and pull zone")
+	}
+	if len(fake.Calls) != 1 {
+		t.Fatalf("API calls = %d, want 1", len(fake.Calls))
+	}
+	call := fake.Calls[0]
+	if call.Method != http.MethodGet || call.URL.Path != "/pullzone/"+bunnyTestPullZoneID {
+		t.Fatalf("ExpandConfig call = %s %s, want the pull-zone GET", call.Method, call.URL.Path)
+	}
+}
+
+func TestBunnyExpandConfigExcludesNonUserHostnames(t *testing.T) {
+	values := bunnyValues()
+	values[target.FieldCDNDomain] = "*.example.com"
+
+	t.Run("matches only user hostnames", func(t *testing.T) {
+		fake := &providertest.FakeJSONCDN{Responses: []*http.Response{
+			bunnyPullZoneResponse("req-users", []bunnyTestHostname{
+				{value: "a.example.com"},
+				{value: "system.example.com", isSystemHostname: true},
+				{value: "managed.example.com", isManagedHostname: true},
+				{value: "*.example.com"},
+				{value: "bad_host.example.com"},
+				{value: "A.EXAMPLE.COM."},
+			}),
+		}}
+		p := withFakeJSON(fake)
+
+		expanded, err := p.ExpandConfig(context.Background(), mustBunnyConfig(t, values))
+		if err != nil {
+			t.Fatalf("ExpandConfig returned %v", err)
+		}
+		cfg, ok := expanded.(bunnyConfig)
+		if !ok {
+			t.Fatalf("ExpandConfig returned %T", expanded)
+		}
+		if !slices.Equal(cfg.CDNDomains, []string{"a.example.com"}) {
+			t.Fatalf("expanded domains = %v, want only the user hostname", cfg.CDNDomains)
+		}
+		if len(fake.Calls) != 1 {
+			t.Fatalf("API calls = %d, want 1", len(fake.Calls))
+		}
+	})
+
+	t.Run("excluded only is zero match", func(t *testing.T) {
+		fake := &providertest.FakeJSONCDN{Responses: []*http.Response{
+			bunnyPullZoneResponse("req-excluded", []bunnyTestHostname{
+				{value: "system.example.com", isSystemHostname: true},
+				{value: "managed.example.com", isManagedHostname: true},
+				{value: "*.example.com"},
+			}),
+		}}
+		p := withFakeJSON(fake)
+
+		_, err := p.ExpandConfig(context.Background(), mustBunnyConfig(t, values))
+		if err == nil {
+			t.Fatalf("ExpandConfig succeeded with only excluded hostnames")
+		}
+		var failure *provider.DomainFailure
+		if errors.As(err, &failure) {
+			t.Fatalf("ExpandConfig returned a domain failure: %v", err)
+		}
+		providertest.AssertInvalidConfigError(t, err, target.FieldCDNDomain)
+		if !strings.Contains(err.Error(), "wildcard entry 1 of 1") {
+			t.Fatalf("zero-match error does not name entry/total: %v", err)
+		}
+		providertest.AssertNoSecrets(t, err.Error(),
+			bunnyTestAPIKey, bunnyTestPullZoneID, "*.example.com",
+			"system.example.com", "managed.example.com")
+		if len(fake.Calls) != 1 {
+			t.Fatalf("API calls = %d, want 1", len(fake.Calls))
+		}
+	})
+}
+
+func TestBunnyExpandConfigZeroMatchAndMissingHostnames(t *testing.T) {
+	values := bunnyValues()
+	values[target.FieldCDNDomain] = "*.example.com"
+
+	cases := []struct {
+		name     string
+		response *http.Response
+		banned   []string
+	}{
+		{
+			name:     "unrelated hostname",
+			response: bunnyPullZoneResponse("req-zero", []bunnyTestHostname{{value: "other.example.org"}}),
+			banned:   []string{"other.example.org", "*.example.com"},
+		},
+		{
+			name:     "missing hostnames field",
+			response: bunnyJSONResponse(http.StatusOK, "req-missing", map[string]any{}),
+			banned:   []string{"*.example.com"},
+		},
+		{
+			name:     "null hostnames field",
+			response: bunnyJSONResponse(http.StatusOK, "req-null", map[string]any{"Hostnames": nil}),
+			banned:   []string{"*.example.com"},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			fake := &providertest.FakeJSONCDN{Responses: []*http.Response{tc.response}}
+			p := withFakeJSON(fake)
+
+			_, err := p.ExpandConfig(context.Background(), mustBunnyConfig(t, values))
+			if err == nil {
+				t.Fatalf("ExpandConfig succeeded without matching hostnames")
+			}
+			var failure *provider.DomainFailure
+			if errors.As(err, &failure) {
+				t.Fatalf("ExpandConfig returned a domain failure: %v", err)
+			}
+			providertest.AssertInvalidConfigError(t, err, target.FieldCDNDomain)
+			for _, snippet := range []string{
+				"wildcard entry 1 of 1",
+				"must already be attached to this Bunny CDN pull zone",
+				"system and managed hostnames are excluded",
+				"must be added in the Bunny CDN console first",
+			} {
+				if !strings.Contains(err.Error(), snippet) {
+					t.Fatalf("zero-match error missing %q: %v", snippet, err)
+				}
+			}
+			secrets := append([]string{bunnyTestAPIKey, bunnyTestPullZoneID}, tc.banned...)
+			providertest.AssertNoSecrets(t, err.Error(), secrets...)
+			if len(fake.Calls) != 1 {
+				t.Fatalf("API calls = %d, want 1", len(fake.Calls))
+			}
+		})
+	}
+}
+
+func TestBunnyExpandConfigRejectsOverLimit(t *testing.T) {
+	values := bunnyValues()
+	values[target.FieldCDNDomain] = "exact.example.org, *.example.com"
+	hostnames := []bunnyTestHostname{{value: "exact.example.org"}}
+	for i := 0; i < target.MaxCDNDomains; i++ {
+		hostnames = append(hostnames, bunnyTestHostname{value: fmt.Sprintf("h%03d.example.com", i)})
+	}
+	fake := &providertest.FakeJSONCDN{Responses: []*http.Response{
+		bunnyPullZoneResponse("req-limit", hostnames),
+	}}
+	p := withFakeJSON(fake)
+
+	_, err := p.ExpandConfig(context.Background(), mustBunnyConfig(t, values))
+	if err == nil {
+		t.Fatalf("ExpandConfig succeeded above the domain limit")
+	}
+	var failure *provider.DomainFailure
+	if errors.As(err, &failure) {
+		t.Fatalf("ExpandConfig returned a domain failure: %v", err)
+	}
+	providertest.AssertInvalidConfigError(t, err, target.FieldCDNDomain)
+	if !strings.Contains(err.Error(), fmt.Sprintf("produced %d CDN domains", target.MaxCDNDomains+1)) ||
+		!strings.Contains(err.Error(), fmt.Sprintf("at most %d", target.MaxCDNDomains)) {
+		t.Fatalf("limit error does not report the expanded count: %v", err)
+	}
+	providertest.AssertNoSecrets(t, err.Error(),
+		bunnyTestAPIKey, bunnyTestPullZoneID, "exact.example.org", "*.example.com",
+		"h000.example.com", fmt.Sprintf("h%03d.example.com", target.MaxCDNDomains-1))
+	if len(fake.Calls) != 1 {
+		t.Fatalf("API calls = %d, want 1", len(fake.Calls))
+	}
+}
+
+func TestBunnyExpandConfigErrorsArePlainAndHonorCancellation(t *testing.T) {
+	values := bunnyValues()
+	values[target.FieldCDNDomain] = "*.example.com"
+
+	t.Run("canceled before request", func(t *testing.T) {
+		fake := &providertest.FakeJSONCDN{}
+		p := withFakeJSON(fake)
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+
+		_, err := p.ExpandConfig(ctx, mustBunnyConfig(t, values))
+		if !errors.Is(err, provider.ErrDeployCanceled) {
+			t.Fatalf("error = %v, want ErrDeployCanceled", err)
+		}
+		if len(fake.Calls) != 0 {
+			t.Fatalf("ExpandConfig contacted the API with a canceled context")
+		}
+	})
+
+	t.Run("canceled after response", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		fake := &providertest.FakeJSONCDN{
+			Responses: []*http.Response{
+				bunnyPullZoneResponse("req-cancel", []bunnyTestHostname{{value: "a.example.com"}}),
+			},
+			Hook: func(call int) {
+				if call == 1 {
+					cancel()
+				}
+			},
+		}
+		p := withFakeJSON(fake)
+
+		_, err := p.ExpandConfig(ctx, mustBunnyConfig(t, values))
+		if !errors.Is(err, provider.ErrDeployCanceled) {
+			t.Fatalf("error = %v, want ErrDeployCanceled", err)
+		}
+		if len(fake.Calls) != 1 {
+			t.Fatalf("API calls = %d, want 1", len(fake.Calls))
+		}
+	})
+
+	t.Run("hostname related pull zone error is plain", func(t *testing.T) {
+		fake := &providertest.FakeJSONCDN{Responses: []*http.Response{
+			bunnyErrorResponse(http.StatusBadRequest, "req-bad", "PullZone.Invalid",
+				"Hostname rejected: remote-marker", "Hostname"),
+		}}
+		p := withFakeJSON(fake)
+
+		_, err := p.ExpandConfig(context.Background(), mustBunnyConfig(t, values))
+		if err == nil {
+			t.Fatalf("ExpandConfig succeeded on an API error")
+		}
+		var failure *provider.DomainFailure
+		if errors.As(err, &failure) {
+			t.Fatalf("ExpandConfig returned a domain failure: %v", err)
+		}
+		providertest.AssertInvalidConfigError(t, err, target.FieldCDNDomain)
+		providertest.AssertNoSecrets(t, err.Error(),
+			bunnyTestAPIKey, bunnyTestPullZoneID, values[target.FieldCDNDomain],
+			"remote-marker", "Hostname rejected")
+		if len(fake.Calls) != 1 {
+			t.Fatalf("API calls = %d, want 1", len(fake.Calls))
+		}
+	})
+}
+
+func TestBunnyFailureMapsContextErrorsToDeployCanceled(t *testing.T) {
+	cases := map[string]error{
+		"deadline exceeded": context.DeadlineExceeded,
+		"context canceled":  context.Canceled,
+		"wrapped deadline":  fmt.Errorf("outer: %w", context.DeadlineExceeded),
+		"wrapped cancel":    fmt.Errorf("outer: %w", context.Canceled),
+	}
+	for name, callErr := range cases {
+		t.Run(name, func(t *testing.T) {
+			mapped, annotate := bunnyFailure(callErr, bunnyTestAPIKey)
+			if mapped != provider.ErrDeployCanceled {
+				t.Fatalf("bunnyFailure(%v) = %v, want ErrDeployCanceled", callErr, mapped)
+			}
+			if annotate {
+				t.Fatalf("context error must not annotate a domain entry")
+			}
+		})
+	}
+}
+
+func TestBunnyExpandConfigMapsPerCallDeadlineToDeployCanceled(t *testing.T) {
+	values := bunnyValues()
+	values[target.FieldCDNDomain] = "*.example.com"
+	fake := &providertest.FakeJSONCDN{ErrAt: map[int]error{
+		1: fmt.Errorf("call failed: %w", context.DeadlineExceeded),
+	}}
+	p := withFakeJSON(fake)
+
+	_, err := p.ExpandConfig(context.Background(), mustBunnyConfig(t, values))
+	if err != provider.ErrDeployCanceled {
+		t.Fatalf("error = %v, want ErrDeployCanceled", err)
+	}
+	var failure *provider.DomainFailure
+	if errors.As(err, &failure) {
+		t.Fatalf("per-call timeout was wrapped as a domain failure")
+	}
+	if len(fake.Calls) != 1 {
+		t.Fatalf("API calls = %d, want 1", len(fake.Calls))
+	}
+}
+
+func TestBunnyExpandConfigAndPushSharePullZoneGet(t *testing.T) {
+	cert := providertest.MakeCertificate(t, []string{"a.example.com", "b.example.com"})
+	values := bunnyValues()
+	values[target.FieldCDNDomain] = "*.example.com"
+	fake := &providertest.FakeJSONCDN{Responses: []*http.Response{
+		bunnyPullZoneResponse("req-wild", []bunnyTestHostname{
+			{value: "b.example.com"},
+			{value: "a.example.com"},
+		}),
+		bunnyNoContentResponse(http.StatusNoContent),
+		bunnyNoContentResponse(http.StatusNoContent),
+	}}
+	doers := 0
+	p := &bunnyProvider{newDoer: func() provider.HTTPDoer {
+		doers++
+		return fake
+	}}
+
+	cfg, err := p.ExpandConfig(context.Background(), mustBunnyConfig(t, values))
+	if err != nil {
+		t.Fatalf("ExpandConfig returned %v", err)
+	}
+	if doers != 1 || len(fake.Calls) != 1 {
+		t.Fatalf("expand: doers=%d calls=%d, want 1 and 1", doers, len(fake.Calls))
+	}
+
+	result, err := p.Push(context.Background(), cfg, cert.DeployCertificate())
+	if err != nil {
+		t.Fatalf("Push returned %v", err)
+	}
+	if doers != 1 {
+		t.Fatalf("newDoer calls = %d, want 1 (cached client reused)", doers)
+	}
+	if len(fake.Calls) != 3 {
+		t.Fatalf("total API calls = %d, want 3 (one pull-zone GET and two addCertificate)", len(fake.Calls))
+	}
+	get := fake.Calls[0]
+	if get.Method != http.MethodGet || get.URL.Path != "/pullzone/"+bunnyTestPullZoneID {
+		t.Fatalf("first call = %s %s, want the single pull-zone GET", get.Method, get.URL.Path)
+	}
+	if result.RequestID != "req-wild" {
+		t.Fatalf("result.RequestID = %q", result.RequestID)
+	}
+	for i, want := range []string{"a.example.com", "b.example.com"} {
+		call := fake.Calls[i+1]
+		if call.Method != http.MethodPost || call.URL.Path != "/pullzone/"+bunnyTestPullZoneID+"/addCertificate" {
+			t.Fatalf("call %d = %s %s, want addCertificate", i+2, call.Method, call.URL.Path)
+		}
+		var body struct {
+			Hostname string `json:"Hostname"`
+		}
+		if err := json.Unmarshal(call.Body, &body); err != nil {
+			t.Fatalf("call %d body is not JSON: %v", i+2, err)
+		}
+		if body.Hostname != want {
+			t.Fatalf("call %d hostname = %q, want %q", i+2, body.Hostname, want)
+		}
+	}
+}
+
+func TestBunnyDryRunUsesExpandedDomains(t *testing.T) {
+	values := bunnyValues()
+	values[target.FieldCDNDomain] = "*.example.com"
+	fake := &providertest.FakeJSONCDN{Responses: []*http.Response{
+		bunnyPullZoneResponse("req-dry-wild", []bunnyTestHostname{
+			{value: "a.example.com", hasCertificate: true},
+			{value: "b.example.com"},
+			{value: "other.example.org", hasCertificate: true},
+		}),
+	}}
+	p := withFakeJSON(fake)
+
+	cfg, err := p.ExpandConfig(context.Background(), mustBunnyConfig(t, values))
+	if err != nil {
+		t.Fatalf("ExpandConfig returned %v", err)
+	}
+	result, err := p.DryRun(context.Background(), cfg)
+	if err != nil {
+		t.Fatalf("DryRun returned %v", err)
+	}
+	if len(fake.Calls) != 1 {
+		t.Fatalf("API calls = %d, want 1 (the pull-zone GET is reused)", len(fake.Calls))
+	}
+	if result.RequestID != "req-dry-wild" {
+		t.Fatalf("result.RequestID = %q", result.RequestID)
+	}
+	if result.SSLStatus != "certificate configured on 1 of 2 target hostnames" {
+		t.Fatalf("result.SSLStatus = %q", result.SSLStatus)
+	}
+	if result.DomainStatus != "2 of 2 target hostnames present" {
+		t.Fatalf("result.DomainStatus = %q", result.DomainStatus)
+	}
+}
+
+func TestBunnyPushAnnotatesExpandedCertificateFailures(t *testing.T) {
+	cert := providertest.MakeCertificate(t, []string{"exact.example.com", "a.example.com", "b.example.com"})
+	newFailureResponse := func() *http.Response {
+		return bunnyErrorResponse(http.StatusBadRequest, "req-cert",
+			"Certificate.Invalid", "Hostname rejected: remote-marker", "")
+	}
+
+	cases := []struct {
+		name           string
+		domains        string
+		hostnames      []bunnyTestHostname
+		responses      []*http.Response
+		wantEntry      int
+		wantAnnotation string
+		forbid         string
+		wantCalls      int
+	}{
+		{
+			name:    "wildcard match failure",
+			domains: "*.example.com",
+			hostnames: []bunnyTestHostname{
+				{value: "a.example.com"},
+				{value: "b.example.com"},
+			},
+			responses: []*http.Response{
+				bunnyNoContentResponse(http.StatusNoContent),
+				newFailureResponse(),
+			},
+			wantEntry:      2,
+			wantAnnotation: "(expanded from wildcard entry 1 of 1)",
+			forbid:         "(config entry",
+			wantCalls:      3,
+		},
+		{
+			name:    "exact entry failure in mixed config",
+			domains: "exact.example.com, *.example.com",
+			hostnames: []bunnyTestHostname{
+				{value: "exact.example.com"},
+				{value: "a.example.com"},
+			},
+			responses: []*http.Response{
+				newFailureResponse(),
+			},
+			wantEntry:      1,
+			wantAnnotation: "(config entry 1 of 2)",
+			forbid:         "wildcard entry",
+			wantCalls:      2,
+		},
+		{
+			name:    "wildcard match failure in mixed config",
+			domains: "exact.example.com, *.example.com",
+			hostnames: []bunnyTestHostname{
+				{value: "exact.example.com"},
+				{value: "a.example.com"},
+			},
+			responses: []*http.Response{
+				bunnyNoContentResponse(http.StatusNoContent),
+				newFailureResponse(),
+			},
+			wantEntry:      2,
+			wantAnnotation: "(expanded from wildcard entry 2 of 2)",
+			forbid:         "(config entry",
+			wantCalls:      3,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			values := bunnyValues()
+			values[target.FieldCDNDomain] = tc.domains
+			responses := []*http.Response{bunnyPullZoneResponse("req-expand", tc.hostnames)}
+			responses = append(responses, tc.responses...)
+			fake := &providertest.FakeJSONCDN{Responses: responses}
+			p := withFakeJSON(fake)
+
+			cfg, err := p.ExpandConfig(context.Background(), mustBunnyConfig(t, values))
+			if err != nil {
+				t.Fatalf("ExpandConfig returned %v", err)
+			}
+			_, err = p.Push(context.Background(), cfg, cert.DeployCertificate())
+			var failure *provider.DomainFailure
+			if !errors.As(err, &failure) {
+				t.Fatalf("expected a domain failure, got %v", err)
+			}
+			if failure.Entry != tc.wantEntry {
+				t.Fatalf("entry = %d, want %d", failure.Entry, tc.wantEntry)
+			}
+			if !failure.Expanded {
+				t.Fatalf("failure.Expanded = false, want true")
+			}
+			providertest.AssertInvalidConfigError(t, failure.Err, target.FieldCDNDomain)
+			message := failure.Err.Error()
+			if !strings.Contains(message, tc.wantAnnotation) {
+				t.Fatalf("failure message %q does not contain %q", message, tc.wantAnnotation)
+			}
+			if strings.Contains(message, tc.forbid) {
+				t.Fatalf("failure message %q contains forbidden origin %q", message, tc.forbid)
+			}
+			if strings.Contains(message, "remote-marker") || strings.Contains(message, "example.com") {
+				t.Fatalf("failure message leaked remote text or the domain: %q", message)
+			}
+			providertest.AssertNoSecrets(t, message,
+				bunnyTestAPIKey, bunnyTestPullZoneID, values[target.FieldCDNDomain],
+				"exact.example.com", "a.example.com", "b.example.com",
+				cert.KeyPEM, cert.CertPEM, cert.ChainPEM)
+			if len(fake.Calls) != tc.wantCalls {
+				t.Fatalf("API calls = %d, want %d", len(fake.Calls), tc.wantCalls)
+			}
+		})
+	}
+}
+
+func TestBunnyPushMissingExpandedExactHostnameIsAnnotated(t *testing.T) {
+	cert := providertest.MakeCertificate(t, []string{"a.example.com", "missing.example.com"})
+	values := bunnyValues()
+	values[target.FieldCDNDomain] = "*.example.com, missing.example.com"
+	fake := &providertest.FakeJSONCDN{Responses: []*http.Response{
+		bunnyPullZoneResponse("req-expand", []bunnyTestHostname{{value: "a.example.com"}}),
+	}}
+	p := withFakeJSON(fake)
+
+	cfg, err := p.ExpandConfig(context.Background(), mustBunnyConfig(t, values))
+	if err != nil {
+		t.Fatalf("ExpandConfig returned %v", err)
+	}
+	expanded, ok := cfg.(bunnyConfig)
+	if !ok {
+		t.Fatalf("ExpandConfig returned %T", cfg)
+	}
+	if !slices.Equal(expanded.CDNDomains, []string{"a.example.com", "missing.example.com"}) {
+		t.Fatalf("expanded domains = %v", expanded.CDNDomains)
+	}
+
+	_, err = p.Push(context.Background(), cfg, cert.DeployCertificate())
+	var failure *provider.DomainFailure
+	if !errors.As(err, &failure) {
+		t.Fatalf("expected a domain failure, got %v", err)
+	}
+	if failure.Entry != 2 {
+		t.Fatalf("entry = %d, want 2", failure.Entry)
+	}
+	if !failure.Expanded {
+		t.Fatalf("failure.Expanded = false, want true")
+	}
+	providertest.AssertInvalidConfigError(t, failure.Err, target.FieldCDNDomain)
+	message := failure.Err.Error()
+	if !strings.Contains(message, "(config entry 2 of 2)") {
+		t.Fatalf("failure message %q does not name config entry 2 of 2", message)
+	}
+	if strings.Contains(message, "wildcard entry") {
+		t.Fatalf("failure message repeated a wildcard origin for an exact entry: %q", message)
+	}
+	if strings.Contains(message, "example.com") {
+		t.Fatalf("failure message leaked a domain: %q", message)
+	}
+	providertest.AssertNoSecrets(t, message,
+		bunnyTestAPIKey, bunnyTestPullZoneID, values[target.FieldCDNDomain],
+		"a.example.com", "missing.example.com", cert.KeyPEM, cert.CertPEM, cert.ChainPEM)
+	if len(fake.Calls) != 1 {
+		t.Fatalf("API calls = %d, want 1 (the cached pull-zone GET only)", len(fake.Calls))
 	}
 }

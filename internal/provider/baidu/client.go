@@ -9,10 +9,19 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"sort"
 	"strings"
 	"time"
 
+	sdk "github.com/nginxui/plugin-sdk-go"
+
 	"github.com/limuhua/cdn-cert/internal/provider"
+	"github.com/limuhua/cdn-cert/internal/target"
+)
+
+const (
+	baiduDomainListPath      = "/v2/user/domains"
+	baiduDomainStatusRunning = "RUNNING"
 )
 
 type baiduClient struct {
@@ -49,6 +58,44 @@ type baiduCertificateSet struct {
 // validated hostname, so PathEscape leaves it unchanged.
 func baiduCertificatesPath(domain string) string {
 	return "/v2/" + url.PathEscape(domain) + "/certificates"
+}
+
+// listRunningDomains returns the account's RUNNING CDN domains in response
+// order, normalized. The endpoint has no pagination. Non-RUNNING domains, such
+// as stopped or operating domains, are omitted so wildcard expansion never
+// targets them; provider.ExpandWildcardDomains skips empty, malformed, IP
+// literal and wildcard names. A missing or unreadable domains list is an
+// invalid response rather than an empty account.
+func (c *baiduClient) listRunningDomains(ctx context.Context) ([]string, error) {
+	raw, requestID, err := c.callWithQuery(ctx, http.MethodGet, baiduDomainListPath,
+		url.Values{"status": {baiduDomainStatusRunning}}, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	var body struct {
+		Domains *[]struct {
+			Domain string `json:"domain"`
+			Status string `json:"status"`
+		} `json:"domains"`
+	}
+	if err := json.Unmarshal(raw, &body); err != nil {
+		return nil, provider.ErrUnreadable
+	}
+	if body.Domains == nil {
+		return nil, provider.ErrUnreadable
+	}
+	domains := make([]string, 0, len(*body.Domains))
+	for _, item := range *body.Domains {
+		if item.Status != baiduDomainStatusRunning {
+			continue
+		}
+		domains = append(domains, target.NormalizeDomain(item.Domain))
+	}
+	// The request id and domain count are safe to log; the domain names never
+	// are.
+	sdk.Infof("baidu domain list provider=%s domains=%d request_id=%s", Kind, len(domains), requestID)
+	return domains, nil
 }
 
 // listCertificates is the dry run: it proves the credentials, the CDN domain
@@ -104,6 +151,14 @@ func (c *baiduClient) upsertCertificate(ctx context.Context, domain, certName, l
 // signed JSON body. A non-2xx status or an error code is classified; the
 // remote message is never read into a retained field.
 func (c *baiduClient) call(ctx context.Context, method, path string, payload any) ([]byte, string, error) {
+	return c.callWithQuery(ctx, method, path, nil, payload)
+}
+
+// callWithQuery is call with an optional URL query. The query is encoded with
+// baiduEncode, sorted and joined into the canonical query line that is both
+// signed and sent on the wire, so the authenticated bytes and wire bytes are
+// always identical.
+func (c *baiduClient) callWithQuery(ctx context.Context, method, path string, query url.Values, payload any) ([]byte, string, error) {
 	if c.endpoint == "" {
 		return nil, "", errors.New("Baidu AI Cloud CDN endpoint is not configured")
 	}
@@ -130,12 +185,17 @@ func (c *baiduClient) call(ctx context.Context, method, path string, payload any
 		now = time.Now
 	}
 	timestamp := now().UTC().Format(baiduDateLayout)
-	authorization := baiduAuthorization(c.accessKeyID, c.secretAccessKey, timestamp, method, path)
+	canonicalQuery := baiduCanonicalQuery(query)
+	authorization := baiduAuthorizationWithQuery(c.accessKeyID, c.secretAccessKey, timestamp, method, path, canonicalQuery)
 
 	callCtx, cancel := context.WithTimeout(ctx, provider.APITimeout)
 	defer cancel()
 
-	req, err := http.NewRequestWithContext(callCtx, method, c.endpoint+path, bodyReader)
+	requestURL := c.endpoint + path
+	if canonicalQuery != "" {
+		requestURL += "?" + canonicalQuery
+	}
+	req, err := http.NewRequestWithContext(callCtx, method, requestURL, bodyReader)
 	if err != nil {
 		return nil, "", errors.New("Baidu AI Cloud CDN request could not be created")
 	}
@@ -221,16 +281,46 @@ func baiduCanonicalHeaders(timestamp string) string {
 		baiduEncode("x-bce-date") + ":" + baiduEncode(timestamp)
 }
 
+// baiduCanonicalQuery encodes every query key and value with baiduEncode,
+// sorts the encoded "key=value" pairs and joins them with "&", matching the
+// official BCE signer.
+func baiduCanonicalQuery(query url.Values) string {
+	if len(query) == 0 {
+		return ""
+	}
+	pairs := make([]string, 0, len(query))
+	for key, values := range query {
+		encodedKey := baiduEncode(key)
+		if len(values) == 0 {
+			pairs = append(pairs, encodedKey+"=")
+			continue
+		}
+		for _, value := range values {
+			pairs = append(pairs, encodedKey+"="+baiduEncode(value))
+		}
+	}
+	sort.Strings(pairs)
+	return strings.Join(pairs, "&")
+}
+
 func baiduCanonicalRequest(method, path, timestamp string) string {
-	return method + "\n" + path + "\n" + "\n" + baiduCanonicalHeaders(timestamp)
+	return baiduCanonicalRequestWithQuery(method, path, "", timestamp)
+}
+
+func baiduCanonicalRequestWithQuery(method, path, query, timestamp string) string {
+	return method + "\n" + path + "\n" + query + "\n" + baiduCanonicalHeaders(timestamp)
 }
 
 func baiduAuthorization(accessKeyID, secretAccessKey, timestamp, method, path string) string {
+	return baiduAuthorizationWithQuery(accessKeyID, secretAccessKey, timestamp, method, path, "")
+}
+
+func baiduAuthorizationWithQuery(accessKeyID, secretAccessKey, timestamp, method, path, query string) string {
 	// The official BCE signer hex-encodes the first HMAC and uses that
 	// lowercase hex string as the key of the second HMAC.
 	signingKey := hex.EncodeToString(provider.HMACSHA256([]byte(secretAccessKey),
 		[]byte(baiduAuthVersion+"/"+accessKeyID+"/"+timestamp+"/"+baiduAuthExpiry)))
-	canonicalRequest := baiduCanonicalRequest(method, path, timestamp)
+	canonicalRequest := baiduCanonicalRequestWithQuery(method, path, query, timestamp)
 	signature := hex.EncodeToString(provider.HMACSHA256([]byte(signingKey), []byte(canonicalRequest)))
 	return baiduAuthVersion + "/" + accessKeyID + "/" + timestamp + "/" + baiduAuthExpiry +
 		"/" + baiduSignedHeaders + "/" + signature

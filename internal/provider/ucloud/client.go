@@ -17,12 +17,30 @@ import (
 	"github.com/limuhua/cdn-cert/internal/target"
 )
 
+const (
+	// ucloudDomainMaxPagesDefault caps GetUcdnDomainInfoList pagination so a
+	// misbehaving endpoint cannot loop forever.
+	ucloudDomainMaxPagesDefault = 1000
+)
+
+var (
+	errUCloudPaginationLimit      = errors.New("UCloud CDN domain list exceeded the pagination limit")
+	errUCloudPaginationRepeat     = errors.New("UCloud CDN domain list returned a page without new domains")
+	errUCloudPaginationIncomplete = errors.New("UCloud CDN domain list ended before the reported total count")
+	errUCloudTotalCountInvalid    = errors.New("UCloud CDN domain list reported an inconsistent total count")
+	errUCloudUnusableDomainID     = errors.New("UCloud CDN domain list contained an unusable domain id")
+)
+
 type ucloudClient struct {
 	endpoint   string
 	publicKey  string
 	privateKey string
 	projectID  string
 	doer       provider.HTTPDoer
+	// maxPages caps GetUcdnDomainInfoList pagination; tests shrink it through
+	// the field, so they do not mutate shared state. Production clients use
+	// the 1000-page default.
+	maxPages int
 }
 
 func newUCloudClient(publicKey, privateKey, projectID string, doer provider.HTTPDoer) *ucloudClient {
@@ -32,6 +50,7 @@ func newUCloudClient(publicKey, privateKey, projectID string, doer provider.HTTP
 		privateKey: privateKey,
 		projectID:  projectID,
 		doer:       doer,
+		maxPages:   ucloudDomainMaxPagesDefault,
 	}
 }
 
@@ -57,14 +76,27 @@ func ucloudSignature(params map[string]string, privateKey string) string {
 }
 
 // listDomains pages through GetUcdnDomainInfoList with the documented
-// PageIndex (1-based) and PageSize parameters. The loop ends at a short or
-// empty page, or once TotalCount records have been seen, so the whole domain
-// list is read without an arbitrary page cap.
+// PageIndex (1-based) and PageSize parameters. Each page is checked for
+// consistency: TotalCount must be non-negative, must stay the same across
+// pages, and must not contradict the returned domains. A short but non-empty
+// page is valid and pagination continues, so a wildcard scan never silently
+// truncates when the service returns fewer than PageSize entries before
+// TotalCount is reached. The call fails when an empty page arrives before
+// TotalCount, when a page adds no new domains before TotalCount is reached,
+// or when the page cap is reached with domains still missing.
 func (c *ucloudClient) listDomains(ctx context.Context) (*ucloudDomainList, error) {
 	result := &ucloudDomainList{domainIDs: map[string]string{}}
-	seen := 0
+	reportedTotal := -1
+	maxPages := c.maxPages
+	if maxPages <= 0 {
+		maxPages = ucloudDomainMaxPagesDefault
+	}
 
-	for pageIndex := 1; ; pageIndex++ {
+	for pageIndex := 1; pageIndex <= maxPages; pageIndex++ {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+
 		params := map[string]string{
 			"Action":    "GetUcdnDomainInfoList",
 			"PageIndex": strconv.Itoa(pageIndex),
@@ -93,27 +125,63 @@ func (c *ucloudClient) listDomains(ctx context.Context) (*ucloudDomainList, erro
 			return nil, provider.ErrUnreadable
 		}
 
+		// A missing TotalCount decodes as zero. A negative value is
+		// inconsistent on any page, and the total must stay fixed while
+		// paging so a shifting account list cannot produce a partial scan.
+		total := body.TotalCount
+		if total < 0 {
+			return nil, errUCloudTotalCountInvalid
+		}
+		if reportedTotal < 0 {
+			reportedTotal = total
+		} else if total != reportedTotal {
+			return nil, errUCloudTotalCountInvalid
+		}
+
 		pageLength := len(body.DomainInfoList)
+		if pageLength == 0 {
+			if pageIndex == 1 && reportedTotal == 0 {
+				return result, nil
+			}
+			return nil, errUCloudPaginationIncomplete
+		}
+		if reportedTotal == 0 {
+			// A non-empty page contradicts a zero or absent TotalCount. Fail
+			// instead of guessing at the list size or truncating.
+			return nil, errUCloudTotalCountInvalid
+		}
+
+		newDomains := 0
 		for _, item := range body.DomainInfoList {
-			seen++
 			domain := target.NormalizeDomain(item.Domain)
 			if domain == "" {
 				continue
 			}
 			if !ucloudSafeID(item.DomainID) {
-				return nil, errors.New("UCloud CDN returned an unusable domain id")
+				return nil, errUCloudUnusableDomainID
+			}
+			if _, ok := result.domainIDs[domain]; !ok {
+				newDomains++
 			}
 			result.domainIDs[domain] = item.DomainID
 		}
 
-		if pageLength < ucloudDomainPageLimit {
-			break
+		if len(result.domainIDs) > reportedTotal {
+			return nil, errUCloudTotalCountInvalid
 		}
-		if body.TotalCount > 0 && seen >= body.TotalCount {
-			break
+		if newDomains == 0 {
+			// A non-empty page that adds nothing means the endpoint repeated a
+			// page; fail instead of looping or returning a truncated list.
+			if len(result.domainIDs) >= reportedTotal {
+				return result, nil
+			}
+			return nil, errUCloudPaginationRepeat
+		}
+		if len(result.domainIDs) >= reportedTotal {
+			return result, nil
 		}
 	}
-	return result, nil
+	return nil, errUCloudPaginationLimit
 }
 
 func (c *ucloudClient) addCertificate(ctx context.Context, certName, chain, privateKey, caCert string) (string, error) {

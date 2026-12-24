@@ -19,6 +19,20 @@ import (
 	"github.com/limuhua/cdn-cert/internal/target"
 )
 
+const (
+	qiniuDomainListPath = "/domain"
+	// qiniuDomainListLimit is the maximum page size accepted by GET /domain.
+	qiniuDomainListLimit = 1000
+	// qiniuDomainListMaxPagesDefault caps marker pagination so a misbehaving
+	// endpoint cannot loop forever.
+	qiniuDomainListMaxPagesDefault = 1000
+)
+
+var (
+	errQiniuPaginationLimit  = errors.New("Qiniu CDN domain list exceeded the pagination limit")
+	errQiniuPaginationRepeat = errors.New("Qiniu CDN domain list returned a page without new domains")
+)
+
 type qiniuClient struct {
 	uploadEndpoint     string
 	uploadEndpointHost string
@@ -28,6 +42,9 @@ type qiniuClient struct {
 	secretKey          string
 	doer               provider.HTTPDoer
 	now                func() time.Time
+	// maxPages is the marker pagination cap; tests shrink it through this
+	// field, so they do not mutate shared state.
+	maxPages int
 }
 
 func newQiniuClient(accessKey, secretKey string, doer provider.HTTPDoer) *qiniuClient {
@@ -40,6 +57,7 @@ func newQiniuClient(accessKey, secretKey string, doer provider.HTTPDoer) *qiniuC
 		secretKey:          secretKey,
 		doer:               doer,
 		now:                time.Now,
+		maxPages:           qiniuDomainListMaxPagesDefault,
 	}
 }
 
@@ -113,6 +131,112 @@ func (c *qiniuClient) getDomain(ctx context.Context, domain string) (*qiniuDomai
 	return detail, nil
 }
 
+// qiniuDomainEntries is the collected result of GET /domain. Only domains with
+// operatingState success and a non-wildcard type are retained, normalized and
+// de-duplicated once here so wildcard expansion can match them directly. The
+// domain names are used only for matching and are never logged or returned to
+// the user.
+type qiniuDomainEntries struct {
+	requestID string
+	domains   []string
+}
+
+type qiniuDomainEntry struct {
+	Name           string `json:"name"`
+	Type           string `json:"type"`
+	OperatingState string `json:"operatingState"`
+}
+
+// listDomains lists every CDN domain of the account with marker pagination.
+// Each page is requested as GET /domain?limit=1000[&marker=...] and signed
+// with the exact path and query that are sent. Pagination stops when the
+// response marker is empty or absent. A repeated marker, a page that adds no
+// new domain names, or reaching the page cap fails with a fixed sentinel so a
+// misbehaving endpoint cannot loop forever.
+//
+// Only entries whose operatingState is exactly "success" participate in
+// wildcard matching, and type "wildcard" entries are skipped; other domains
+// must be fixed in the Qiniu CDN console first. Invalid names are normalized
+// here and skipped by the shared expansion helper so a remote wildcard or IP
+// literal can never match.
+func (c *qiniuClient) listDomains(ctx context.Context) (qiniuDomainEntries, error) {
+	var list qiniuDomainEntries
+	seen := make(map[string]struct{})
+	requestedMarkers := make(map[string]struct{})
+	marker := ""
+	for page := 1; page <= c.maxPages; page++ {
+		if err := ctx.Err(); err != nil {
+			return qiniuDomainEntries{}, err
+		}
+
+		query := url.Values{}
+		query.Set("limit", strconv.Itoa(qiniuDomainListLimit))
+		if marker != "" {
+			query.Set("marker", marker)
+			requestedMarkers[marker] = struct{}{}
+		}
+		raw, requestID, err := c.apiCallQuery(ctx, http.MethodGet, qiniuDomainListPath, query, nil)
+		if err != nil {
+			return qiniuDomainEntries{}, err
+		}
+		if list.requestID == "" {
+			list.requestID = requestID
+		}
+		if len(bytes.TrimSpace(raw)) == 0 {
+			return qiniuDomainEntries{}, provider.ErrUnreadable
+		}
+
+		var body struct {
+			Domains *[]qiniuDomainEntry `json:"domains"`
+			Marker  *string             `json:"marker"`
+		}
+		if err := json.Unmarshal(raw, &body); err != nil {
+			return qiniuDomainEntries{}, provider.ErrUnreadable
+		}
+		if body.Domains == nil {
+			return qiniuDomainEntries{}, provider.ErrUnreadable
+		}
+		nextMarker := ""
+		if body.Marker != nil {
+			nextMarker = *body.Marker
+		}
+
+		newNames := 0
+		for _, item := range *body.Domains {
+			name := target.NormalizeDomain(item.Name)
+			if _, ok := seen[name]; ok {
+				continue
+			}
+			seen[name] = struct{}{}
+			newNames++
+			if name == "" || item.Type == "wildcard" || item.OperatingState != "success" {
+				continue
+			}
+			list.domains = append(list.domains, name)
+		}
+
+		if nextMarker != "" {
+			if _, repeated := requestedMarkers[nextMarker]; repeated || nextMarker == marker {
+				return qiniuDomainEntries{}, errQiniuPaginationRepeat
+			}
+		}
+		if newNames == 0 {
+			// An empty page with no next marker is a valid empty account or an
+			// empty final page. Any other page that adds nothing repeats data
+			// already seen.
+			if len(*body.Domains) == 0 && nextMarker == "" {
+				return list, nil
+			}
+			return qiniuDomainEntries{}, errQiniuPaginationRepeat
+		}
+		if nextMarker == "" {
+			return list, nil
+		}
+		marker = nextMarker
+	}
+	return qiniuDomainEntries{}, errQiniuPaginationLimit
+}
+
 // uploadCall signs the fixed QBox upload data exactly and sends the JSON body.
 func (c *qiniuClient) uploadCall(ctx context.Context, payload any) ([]byte, string, error) {
 	if c.uploadEndpoint == "" {
@@ -146,6 +270,17 @@ func (c *qiniuClient) apiCall(ctx context.Context, method, path string, payload 
 		return qiniuAPIAuthorization(c.accessKey, c.secretKey, method, path, date, body)
 	}
 	return c.send(ctx, c.apiEndpoint, c.apiEndpointHost, method, path, body, true, authorization)
+}
+
+// apiCallQuery signs and sends a path plus its encoded query. The signed
+// PathWithQuery is built once and reused for both authorization and the
+// request URL, so the query bytes cannot drift between signature and request.
+func (c *qiniuClient) apiCallQuery(ctx context.Context, method, path string, query url.Values, payload any) ([]byte, string, error) {
+	pathWithQuery := path
+	if len(query) > 0 {
+		pathWithQuery += "?" + query.Encode()
+	}
+	return c.apiCall(ctx, method, pathWithQuery, payload)
 }
 
 // send performs one HTTP exchange. The authorization callback receives the

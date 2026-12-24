@@ -7,6 +7,7 @@ import (
 	"crypto/x509"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"strings"
 
 	sdk "github.com/nginxui/plugin-sdk-go"
@@ -37,6 +38,14 @@ type cloudflareConfig struct {
 	APIToken   string
 	ZoneID     string
 	CDNDomains []string
+
+	// expansion records how wildcard entries were replaced with the zone's
+	// proxied DNS hostnames, so a later Push or DryRun can inspect expansion
+	// state without echoing any domain. The zero value is inactive.
+	expansion provider.Expansion
+	// client caches the client created during wildcard expansion so Push and
+	// DryRun reuse it instead of building a second HTTP client.
+	client *cloudflareClient
 }
 
 func (c cloudflareConfig) Domains() []string { return c.CDNDomains }
@@ -71,7 +80,10 @@ func parseCloudflareConfig(values map[string]string) (cloudflareConfig, error) {
 			"Zone ID may contain only letters, digits, hyphens and underscores")
 	}
 
-	domains, err := target.ParseDomains(values[target.FieldCDNDomain])
+	// Wildcard entries are syntactic only: ExpandConfig lists the zone's
+	// proxied DNS records and replaces each wildcard with matching hostnames
+	// before deployment.
+	domains, err := target.ParseDomainsAllowWildcards(values[target.FieldCDNDomain])
 	if err != nil {
 		return cloudflareConfig{}, err
 	}
@@ -84,6 +96,11 @@ func parseCloudflareConfig(values map[string]string) (cloudflareConfig, error) {
 type cloudflareProvider struct {
 	newDoer func() provider.HTTPDoer
 }
+
+var (
+	_ provider.Provider       = (*cloudflareProvider)(nil)
+	_ provider.ConfigExpander = (*cloudflareProvider)(nil)
+)
 
 // New returns the Cloudflare CDN provider.
 func New() provider.Provider {
@@ -113,6 +130,67 @@ func (p *cloudflareProvider) client(cfg cloudflareConfig) *cloudflareClient {
 	return newCloudflareClient(cfg.APIToken, newDoer())
 }
 
+// clientFor reuses the client created by ExpandConfig when the config was
+// expanded, so one wildcard deploy operation owns one HTTP client.
+func (p *cloudflareProvider) clientFor(cfg cloudflareConfig) *cloudflareClient {
+	if cfg.client != nil {
+		return cfg.client
+	}
+	return p.client(cfg)
+}
+
+// ExpandConfig replaces "*.base" entries with the CDN hostnames in this
+// Cloudflare zone that match them. Only proxied A, AAAA and CNAME DNS records
+// participate because DNS-only records bypass Cloudflare. Exact entries stay in
+// place, wildcard matches are sorted lexicographically, and every entry is
+// de-duplicated in first-seen order. A config without any wildcard is returned
+// unchanged and never calls the DNS API, so a token with only custom
+// certificate permissions keeps working.
+func (p *cloudflareProvider) ExpandConfig(ctx context.Context, cfg provider.Config) (provider.Config, error) {
+	c, ok := cfg.(cloudflareConfig)
+	if !ok {
+		return nil, sdk.Internal("internal provider configuration mismatch")
+	}
+	if !provider.HasWildcard(c.CDNDomains) {
+		return c, nil
+	}
+
+	if ctx.Err() != nil {
+		return nil, provider.ErrDeployCanceled
+	}
+	client := p.client(c)
+	list, err := client.listProxiedDNSRecords(ctx, c.ZoneID)
+	if err != nil {
+		if ctx.Err() != nil || errors.Is(err, provider.ErrDeployCanceled) ||
+			errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return nil, provider.ErrDeployCanceled
+		}
+		// Expansion errors are ordinary errors, never DomainFailure: the
+		// expanded list does not exist yet. Domain names are never added here.
+		return nil, dnsRecordsFailure(err, c.APIToken)
+	}
+	if ctx.Err() != nil {
+		return nil, provider.ErrDeployCanceled
+	}
+	// The request id and record count are safe to log; hostnames never are.
+	sdk.Infof("cloudflare DNS record list provider=%s domains=%d request_id=%s", Kind, len(list.domains), list.requestID)
+
+	expanded, expansion, err := provider.ExpandWildcardDomains(ctx, c.CDNDomains, list.domains, func(entry, total int) string {
+		return fmt.Sprintf("wildcard entry %d of %d matched no CDN domains; only proxied A, AAAA or CNAME DNS records in this Cloudflare zone participate in matching, so add the DNS records and enable proxy in Cloudflare first", entry, total)
+	})
+	if err != nil {
+		return nil, err
+	}
+	if ctx.Err() != nil {
+		return nil, provider.ErrDeployCanceled
+	}
+
+	c.CDNDomains = expanded
+	c.expansion = expansion
+	c.client = client
+	return c, nil
+}
+
 func (p *cloudflareProvider) DryRun(ctx context.Context, cfg provider.Config) (provider.Result, error) {
 	c, ok := cfg.(cloudflareConfig)
 	if !ok {
@@ -122,7 +200,7 @@ func (p *cloudflareProvider) DryRun(ctx context.Context, cfg provider.Config) (p
 		return provider.Result{}, provider.ErrDeployCanceled
 	}
 
-	client := p.client(c)
+	client := p.clientFor(c)
 	certs, requestID, err := client.listCustomCertificates(ctx, c.ZoneID)
 	if err != nil {
 		if ctx.Err() != nil {
@@ -152,7 +230,7 @@ func (p *cloudflareProvider) Push(ctx context.Context, cfg provider.Config, cert
 		return provider.Result{}, provider.ErrDeployCanceled
 	}
 
-	client := p.client(c)
+	client := p.clientFor(c)
 	certs, _, err := client.listCustomCertificates(ctx, c.ZoneID)
 	if err != nil {
 		if ctx.Err() != nil {

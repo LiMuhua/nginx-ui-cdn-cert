@@ -27,7 +27,7 @@ const (
 	aliyunAPIVersion       = "2018-05-10"
 	aliyunAPITimeout       = 30 * time.Second
 	aliyunMaxResponseBytes = 4 << 20
-	aliyunUserAgent        = "nginx-ui-cdn-cert/1.1.4"
+	aliyunUserAgent        = "nginx-ui-cdn-cert/1.1.5"
 	aliyunTimestampLayout  = "2006-01-02T15:04:05Z"
 	aliyunConnectTimeout   = 10 * time.Second
 	aliyunIdleConnTimeout  = 90 * time.Second
@@ -108,7 +108,6 @@ var (
 	errAliyunPaginationRepeat     = errors.New("Aliyun CDN domain list returned a page without new domains")
 	errAliyunPaginationIncomplete = errors.New("Aliyun CDN domain list ended before the reported total count")
 	errAliyunTotalCountInvalid    = errors.New("Aliyun CDN domain list reported an inconsistent total count")
-	errAliyunInvalidDomainName    = errors.New("Aliyun CDN domain list contained an invalid domain name")
 )
 
 func (c *aliyunClient) setCdnDomainSSLCertificate(ctx context.Context, domain, chain, privateKey string) (string, error) {
@@ -180,12 +179,16 @@ type userDomains struct {
 // describeUserDomains lists every CDN domain of the account. It requests
 // desensitized entries without a name filter so wildcard expansion sees the
 // whole account. Each page is checked for consistency: the page number must
-// match the request and the reported total count must be sane. A short but
-// non-empty page is still valid and pagination continues with the next page;
-// the call fails only when an empty page arrives before TotalCount, when a
-// page adds no new domains before TotalCount is reached, or when the page cap
-// is reached with domains still missing. Pagination stops at TotalCount or
-// the hard page cap that keeps a misbehaving endpoint from looping forever.
+// match the request and the reported total count must be sane. Empty,
+// malformed, IP literal and wildcard remote names are skipped without being
+// echoed or matched, but they still count toward TotalCount so pagination
+// completion and repeated-page detection follow the reported account size.
+// A short but non-empty page is still valid and pagination continues with the
+// next page; the call fails only when an empty page arrives before TotalCount,
+// when a page adds no new entries before TotalCount is reached, or when the
+// page cap is reached with entries still missing. Pagination stops at
+// TotalCount or the hard page cap that keeps a misbehaving endpoint from
+// looping forever.
 //
 // CheckDomainShow is sent explicitly as false. It lists only normal-status
 // (deployable) domains. Passing true would also bring in domains whose status
@@ -258,7 +261,7 @@ func (c *aliyunClient) describeUserDomains(ctx context.Context) (userDomains, er
 			return userDomains{}, errAliyunTotalCountInvalid
 		}
 
-		newDomains := 0
+		newEntries := 0
 		for _, item := range pageData {
 			domain := target.NormalizeDomain(item.DomainName)
 			if _, ok := seen[domain]; ok {
@@ -266,24 +269,28 @@ func (c *aliyunClient) describeUserDomains(ctx context.Context) (userDomains, er
 			}
 			// The remote name is validated with the same strict hostname
 			// rules as the config field. A wildcard, IP literal, non-ASCII
-			// or malformed name is never echoed and never matched.
-			if err := target.ValidateHostname(domain); err != nil {
-				return userDomains{}, errAliyunInvalidDomainName
-			}
+			// or malformed name is never echoed and never matched, but it
+			// still occupies an account entry and counts toward TotalCount.
 			seen[domain] = struct{}{}
+			newEntries++
+			if target.ValidateHostname(domain) != nil {
+				continue
+			}
 			list.domains = append(list.domains, domain)
-			newDomains++
 		}
-		if newDomains == 0 {
+		if len(seen) > body.TotalCount {
+			return userDomains{}, errAliyunTotalCountInvalid
+		}
+		if newEntries == 0 {
 			// A non-empty page that adds nothing means the endpoint is
 			// repeating the same page; fail instead of looping or
 			// returning a list shorter than TotalCount.
-			if len(list.domains) >= body.TotalCount {
+			if len(seen) >= body.TotalCount {
 				return list, nil
 			}
 			return userDomains{}, errAliyunPaginationRepeat
 		}
-		if len(list.domains) >= body.TotalCount {
+		if len(seen) >= body.TotalCount {
 			return list, nil
 		}
 	}
@@ -358,6 +365,9 @@ func (c *aliyunClient) call(ctx context.Context, action string, actionParams map
 	if resp.Body != nil {
 		raw, err = io.ReadAll(io.LimitReader(resp.Body, aliyunMaxResponseBytes+1))
 		if err != nil {
+			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+				return nil, err
+			}
 			return nil, errors.New("Aliyun CDN response could not be read")
 		}
 		if len(raw) > aliyunMaxResponseBytes {

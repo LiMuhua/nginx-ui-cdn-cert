@@ -47,8 +47,10 @@ func (c *bunnyClient) getPullZone(ctx context.Context, pullZoneID string) (*bunn
 
 	var body struct {
 		Hostnames []struct {
-			Value          string `json:"Value"`
-			HasCertificate bool   `json:"HasCertificate"`
+			Value             string `json:"Value"`
+			HasCertificate    bool   `json:"HasCertificate"`
+			IsSystemHostname  bool   `json:"IsSystemHostname"`
+			IsManagedHostname bool   `json:"IsManagedHostname"`
 		} `json:"Hostnames"`
 	}
 	if err := json.Unmarshal(raw, &body); err != nil {
@@ -59,10 +61,24 @@ func (c *bunnyClient) getPullZone(ctx context.Context, pullZoneID string) (*bunn
 		requestID: requestID,
 		hostnames: map[string]bool{},
 	}
+	seenMatchable := make(map[string]struct{}, len(body.Hostnames))
 	for _, hostname := range body.Hostnames {
-		if value := target.NormalizeDomain(hostname.Value); value != "" {
-			zone.hostnames[value] = hostname.HasCertificate
+		value := target.NormalizeDomain(hostname.Value)
+		if value == "" {
+			continue
 		}
+		zone.hostnames[value] = hostname.HasCertificate
+		if hostname.IsSystemHostname || hostname.IsManagedHostname {
+			continue
+		}
+		if target.ValidateHostname(value) != nil {
+			continue
+		}
+		if _, ok := seenMatchable[value]; ok {
+			continue
+		}
+		seenMatchable[value] = struct{}{}
+		zone.matchable = append(zone.matchable, value)
 	}
 	return zone, nil
 }

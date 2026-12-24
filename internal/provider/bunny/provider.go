@@ -34,6 +34,17 @@ type bunnyConfig struct {
 	APIKey     string
 	PullZoneID string
 	CDNDomains []string
+
+	// expansion records how wildcard entries were replaced with actual pull
+	// zone hostnames, so a later Push or DryRun failure can name the original
+	// config entry without echoing the domain. The zero value is inactive.
+	expansion provider.Expansion
+	// client caches the client created during wildcard expansion so Push and
+	// DryRun reuse it instead of building a second HTTP client.
+	client *bunnyClient
+	// zone caches the pull-zone response fetched during wildcard expansion so
+	// Push and DryRun reuse it without a second GET.
+	zone *bunnyPullZone
 }
 
 func (c bunnyConfig) Domains() []string { return c.CDNDomains }
@@ -54,7 +65,10 @@ func parseBunnyConfig(values map[string]string) (bunnyConfig, error) {
 			"Pull zone ID must be a positive numeric ID, for example 123456")
 	}
 
-	domains, err := target.ParseDomains(values[target.FieldCDNDomain])
+	// Wildcard entries are syntactic only: ExpandConfig reads the configured
+	// pull zone and replaces each wildcard with the matching attached
+	// hostnames before deployment.
+	domains, err := target.ParseDomainsAllowWildcards(values[target.FieldCDNDomain])
 	if err != nil {
 		return bunnyConfig{}, err
 	}
@@ -84,6 +98,8 @@ type bunnyProvider struct {
 	newDoer func() provider.HTTPDoer
 }
 
+var _ provider.ConfigExpander = (*bunnyProvider)(nil)
+
 // New returns the Bunny CDN provider.
 func New() provider.Provider {
 	return newBunnyProvider()
@@ -112,29 +128,102 @@ func (p *bunnyProvider) client(cfg bunnyConfig) *bunnyClient {
 	return newBunnyClient(cfg.APIKey, newDoer())
 }
 
+// clientFor reuses the client created by ExpandConfig when the config was
+// expanded, so one wildcard deploy operation owns one HTTP client.
+func (p *bunnyProvider) clientFor(cfg bunnyConfig) *bunnyClient {
+	if cfg.client != nil {
+		return cfg.client
+	}
+	return p.client(cfg)
+}
+
+// ExpandConfig replaces "*.base" entries with hostnames already attached to
+// the configured Bunny CDN pull zone. Exact entries stay in place, wildcard
+// matches are sorted lexicographically, and every entry is de-duplicated in
+// first-seen order. System and managed hostnames never participate in
+// matching. A config without any wildcard is returned unchanged and never
+// calls the Bunny API.
+func (p *bunnyProvider) ExpandConfig(ctx context.Context, cfg provider.Config) (provider.Config, error) {
+	c, ok := cfg.(bunnyConfig)
+	if !ok {
+		return nil, sdk.Internal("internal provider configuration mismatch")
+	}
+
+	if !provider.HasWildcard(c.CDNDomains) {
+		return c, nil
+	}
+
+	if ctx.Err() != nil {
+		return nil, provider.ErrDeployCanceled
+	}
+	client := p.client(c)
+	zone, err := client.getPullZone(ctx, c.PullZoneID)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, provider.ErrDeployCanceled
+		}
+		// Expansion errors are ordinary errors, never DomainFailure: the
+		// expanded list does not exist yet. Domain names are never added here.
+		failure, _ := bunnyFailure(err, c.APIKey)
+		return nil, failure
+	}
+	if ctx.Err() != nil {
+		return nil, provider.ErrDeployCanceled
+	}
+
+	expanded, expansion, err := provider.ExpandWildcardDomains(ctx, c.CDNDomains, zone.matchable, func(entry, total int) string {
+		return fmt.Sprintf("wildcard entry %d of %d matched no CDN domains: matching hostnames must already be attached to this Bunny CDN pull zone, system and managed hostnames are excluded, and hostnames must be added in the Bunny CDN console first", entry, total)
+	})
+	if err != nil {
+		return nil, err
+	}
+	if ctx.Err() != nil {
+		return nil, provider.ErrDeployCanceled
+	}
+
+	c.CDNDomains = expanded
+	c.expansion = expansion
+	c.client = client
+	c.zone = zone
+	return c, nil
+}
+
+// pullZone returns the pull zone cached by ExpandConfig or reads it from the
+// API once, preserving the existing error mapping for that read.
+func (p *bunnyProvider) pullZone(ctx context.Context, c bunnyConfig, client *bunnyClient) (*bunnyPullZone, error) {
+	if ctx.Err() != nil {
+		return nil, provider.ErrDeployCanceled
+	}
+	if c.zone != nil {
+		return c.zone, nil
+	}
+	zone, err := client.getPullZone(ctx, c.PullZoneID)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, provider.ErrDeployCanceled
+		}
+		failure, annotate := bunnyFailure(err, c.APIKey)
+		if annotate {
+			return nil, &provider.DomainFailure{Entry: 1, Err: failure}
+		}
+		return nil, failure
+	}
+	if ctx.Err() != nil {
+		return nil, provider.ErrDeployCanceled
+	}
+	return zone, nil
+}
+
 func (p *bunnyProvider) DryRun(ctx context.Context, cfg provider.Config) (provider.Result, error) {
 	c, ok := cfg.(bunnyConfig)
 	if !ok {
 		return provider.Result{}, sdk.Internal("internal provider configuration mismatch")
 	}
 
-	client := p.client(c)
-	if ctx.Err() != nil {
-		return provider.Result{}, provider.ErrDeployCanceled
-	}
-	zone, err := client.getPullZone(ctx, c.PullZoneID)
+	client := p.clientFor(c)
+	zone, err := p.pullZone(ctx, c, client)
 	if err != nil {
-		if ctx.Err() != nil {
-			return provider.Result{}, provider.ErrDeployCanceled
-		}
-		failure, annotate := bunnyFailure(err, c.APIKey)
-		if annotate {
-			return provider.Result{}, &provider.DomainFailure{Entry: 1, Err: failure}
-		}
-		return provider.Result{}, failure
-	}
-	if ctx.Err() != nil {
-		return provider.Result{}, provider.ErrDeployCanceled
+		return provider.Result{}, err
 	}
 
 	result := provider.Result{RequestID: zone.requestID}
@@ -161,23 +250,14 @@ func (p *bunnyProvider) Push(ctx context.Context, cfg provider.Config, cert sdk.
 		return provider.Result{}, sdk.Internal("internal provider configuration mismatch")
 	}
 
-	client := p.client(c)
+	client := p.clientFor(c)
 
-	// Refresh the hostname list once before the loop. The plugin only uploads
-	// and binds certificates; it never adds hostnames to the pull zone.
-	zone, err := client.getPullZone(ctx, c.PullZoneID)
+	// Load the hostname list once before the loop, reusing the zone cached by
+	// ExpandConfig when present. The plugin only uploads and binds
+	// certificates; it never adds hostnames to the pull zone.
+	zone, err := p.pullZone(ctx, c, client)
 	if err != nil {
-		if ctx.Err() != nil {
-			return provider.Result{}, provider.ErrDeployCanceled
-		}
-		failure, annotate := bunnyFailure(err, c.APIKey)
-		if annotate {
-			return provider.Result{}, &provider.DomainFailure{Entry: 1, Err: failure}
-		}
-		return provider.Result{}, failure
-	}
-	if ctx.Err() != nil {
-		return provider.Result{}, provider.ErrDeployCanceled
+		return provider.Result{}, err
 	}
 
 	// Every configured hostname must already be attached to the pull zone.
@@ -185,10 +265,12 @@ func (p *bunnyProvider) Push(ctx context.Context, cfg provider.Config, cert sdk.
 	// cannot cause a partial certificate update or a new hostname attachment.
 	for i, domain := range c.CDNDomains {
 		if _, ok := zone.hostnames[domain]; !ok {
+			missingErr := sdk.InvalidConfig(target.FieldCDNDomain,
+				"Bunny CDN pull zone does not contain this CDN domain. Add the hostname to the pull zone first")
 			return provider.Result{}, &provider.DomainFailure{
-				Entry: i + 1,
-				Err: sdk.InvalidConfig(target.FieldCDNDomain,
-					"Bunny CDN pull zone does not contain this CDN domain. Add the hostname to the pull zone first"),
+				Entry:    i + 1,
+				Expanded: c.expansion.Active(),
+				Err:      c.expansion.Annotate(missingErr, i),
 			}
 		}
 	}
@@ -211,7 +293,11 @@ func (p *bunnyProvider) Push(ctx context.Context, cfg provider.Config, cert sdk.
 			}
 			failure, annotate := bunnyFailure(err, c.APIKey)
 			if annotate {
-				return provider.Result{}, &provider.DomainFailure{Entry: i + 1, Err: failure}
+				return provider.Result{}, &provider.DomainFailure{
+					Entry:    i + 1,
+					Expanded: c.expansion.Active(),
+					Err:      c.expansion.Annotate(failure, i),
+				}
 			}
 			return provider.Result{}, failure
 		}
@@ -229,6 +315,10 @@ type bunnyPullZone struct {
 	requestID string
 	// hostnames maps a normalized hostname to its HasCertificate flag.
 	hostnames map[string]bool
+	// matchable lists normalized user hostnames eligible for wildcard
+	// expansion. System, managed, malformed and literal wildcard hostnames are
+	// excluded.
+	matchable []string
 }
 
 // bunnyCertificateStatus describes certificate presence across the configured

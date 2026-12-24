@@ -486,7 +486,7 @@ func TestAliyunExpandConfigMixesWildcardsAndExactEntries(t *testing.T) {
 	}
 }
 
-func TestAliyunExpandConfigRejectsInvalidRemoteDomains(t *testing.T) {
+func TestAliyunExpandConfigSkipsInvalidRemoteDomains(t *testing.T) {
 	values := aliyunValues()
 	values[target.FieldCDNDomain] = "*.example.com"
 	for _, remote := range []string{"*.evil.example.com", "203.0.113.10", "cdn.例子.example.com"} {
@@ -498,11 +498,11 @@ func TestAliyunExpandConfigRejectsInvalidRemoteDomains(t *testing.T) {
 			cfg := mustConfig(t, values)
 
 			_, err := p.ExpandConfig(context.Background(), cfg)
-			rpcErr := providertest.AssertRPCErrorCode(t, err, protocol.CodeInternalError)
-			if !strings.Contains(rpcErr.Message, "invalid domain name") {
-				t.Fatalf("unexpected invalid-remote-domain message")
+			providertest.AssertInvalidConfigError(t, err, target.FieldCDNDomain)
+			if !strings.Contains(err.Error(), "matched no CDN domains") {
+				t.Fatalf("unexpected zero-match message: %v", err)
 			}
-			providertest.AssertNoSecrets(t, rpcErr.Message,
+			providertest.AssertNoSecrets(t, err.Error(),
 				remote, "evil", "例子", values[target.FieldAccessKeyID], values[target.FieldAccessKeySecret],
 			)
 		})
@@ -521,7 +521,6 @@ func TestAliyunExpandConfigMapsListSentinelsToClearInternalErrors(t *testing.T) 
 		{name: "repeated page", err: errAliyunPaginationRepeat, message: "repeated page", reason: "pagination_repeat"},
 		{name: "incomplete list", err: errAliyunPaginationIncomplete, message: "ended before all domains", reason: "pagination_incomplete"},
 		{name: "inconsistent total", err: errAliyunTotalCountInvalid, message: "inconsistent total count", reason: "total_count_invalid"},
-		{name: "invalid remote domain", err: errAliyunInvalidDomainName, message: "invalid domain name", reason: "invalid_domain_name"},
 		{name: "response too large", err: errAliyunResponseTooLarge, message: "size limit", reason: "response_too_large"},
 		{name: "unreadable response", err: errAliyunUnreadable, message: "unreadable", reason: "unreadable_response"},
 	}

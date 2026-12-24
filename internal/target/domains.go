@@ -48,7 +48,8 @@ func (e *MissingDomainsError) Unwrap() error { return e.err }
 // commas, semicolons, ideographic commas, spaces and tabs. Domains are
 // normalized, de-duplicated in first-seen order, and validated as a 1-100
 // entry hostname list. Errors name the entry and total but never echo the
-// value. Wildcards are rejected because not every target can expand them.
+// value. Wildcards are rejected; wildcard-supporting providers use
+// ParseDomainsAllowWildcards and expand them during ExpandConfig.
 func ParseDomains(raw string) ([]string, error) {
 	return parseDomains(raw, false)
 }

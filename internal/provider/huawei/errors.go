@@ -1,12 +1,14 @@
 package huawei
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strconv"
 	"strings"
 
 	sdk "github.com/nginxui/plugin-sdk-go"
+	"github.com/nginxui/plugin-sdk-go/protocol"
 
 	"github.com/limuhua/cdn-cert/internal/provider"
 	"github.com/limuhua/cdn-cert/internal/target"
@@ -44,6 +46,11 @@ type huaweiErrorInfo struct {
 func huaweiFailure(err error, accessKeyID string) (error, bool) {
 	if err == nil {
 		return nil, false
+	}
+	// A per-call context deadline or cancellation is reported as a canceled
+	// deploy even when the outer deploy timeout is still alive.
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+		return provider.ErrDeployCanceled, false
 	}
 
 	info := huaweiErrorInfo{}
@@ -128,6 +135,78 @@ func huaweiDomainMessage(code string) string {
 		message += fmt.Sprintf(" (error code %s)", safe)
 	}
 	return message
+}
+
+// huaweiListInternalMessage maps list-specific client sentinels to explicit
+// Internal texts. The messages never include a remote message, request value,
+// AccessKey or domain.
+func huaweiListInternalMessage(err error) (string, bool) {
+	switch {
+	case errors.Is(err, errHuaweiListPaginationLimit):
+		return "Huawei Cloud CDN domain list exceeded the pagination limit; wildcard expansion cannot continue", true
+	case errors.Is(err, errHuaweiListPaginationRepeat):
+		return "Huawei Cloud CDN domain list returned a repeated page; wildcard expansion cannot continue", true
+	case errors.Is(err, errHuaweiListPaginationIncomplete):
+		return "Huawei Cloud CDN domain list ended before all domains were listed; wildcard expansion cannot continue", true
+	case errors.Is(err, errHuaweiListTotalInvalid):
+		return "Huawei Cloud CDN domain list reported an inconsistent total count; wildcard expansion cannot continue", true
+	case errors.Is(err, errHuaweiListResponseTooLarge), errors.Is(err, provider.ErrResponseTooLarge):
+		return "Huawei Cloud CDN domain list response exceeded the size limit; wildcard expansion cannot continue", true
+	case errors.Is(err, errHuaweiListUnreadable), errors.Is(err, provider.ErrUnreadable):
+		return "Huawei Cloud CDN domain list response was unreadable; wildcard expansion cannot continue", true
+	}
+	return "", false
+}
+
+// huaweiListFailureReason returns a fixed, non-sensitive reason token for a
+// list client sentinel so log lines stay clear without echoing remote text.
+func huaweiListFailureReason(err error) string {
+	switch {
+	case errors.Is(err, errHuaweiListPaginationLimit):
+		return "pagination_limit"
+	case errors.Is(err, errHuaweiListPaginationRepeat):
+		return "pagination_repeat"
+	case errors.Is(err, errHuaweiListPaginationIncomplete):
+		return "pagination_incomplete"
+	case errors.Is(err, errHuaweiListTotalInvalid):
+		return "total_count_invalid"
+	case errors.Is(err, errHuaweiListResponseTooLarge), errors.Is(err, provider.ErrResponseTooLarge):
+		return "response_too_large"
+	case errors.Is(err, errHuaweiListUnreadable), errors.Is(err, provider.ErrUnreadable):
+		return "unreadable_response"
+	default:
+		return "request_error"
+	}
+}
+
+// huaweiListFailure maps a domain-list client error to an ordinary JSON-RPC
+// error, never a DomainFailure. A credential or permission InvalidConfig error
+// keeps naming its field and gains a hint about the extra CDN permission that
+// listing domains requires. The text never includes a credential or a domain.
+func huaweiListFailure(err error) error {
+	if message, ok := huaweiListInternalMessage(err); ok {
+		sdk.Warnf("Huawei Cloud CDN domain list failed provider=%s reason=%s", Kind, huaweiListFailureReason(err))
+		return sdk.Internal(message)
+	}
+	mapped, _ := huaweiFailure(err, "")
+	var rpcErr *protocol.Error
+	if !errors.As(mapped, &rpcErr) || rpcErr.Code != protocol.CodeInvalidConfig {
+		return mapped
+	}
+	data, ok := rpcErr.Data.(protocol.InvalidConfigData)
+	if !ok {
+		return mapped
+	}
+	switch data.Field {
+	case target.FieldAccessKeyID, target.FieldAccessKeySecret, fieldEnterpriseProjectID:
+	default:
+		return mapped
+	}
+	return &protocol.Error{
+		Code:    rpcErr.Code,
+		Message: rpcErr.Message + ". Expanding wildcard CDN domains also requires the cdn:configuration:queryDomainList permission.",
+		Data:    rpcErr.Data,
+	}
 }
 
 func huaweiConfigurationMessage(code string) string {

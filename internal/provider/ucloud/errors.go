@@ -1,10 +1,12 @@
 package ucloud
 
 import (
+	"context"
 	"errors"
 	"fmt"
 
 	sdk "github.com/nginxui/plugin-sdk-go"
+	"github.com/nginxui/plugin-sdk-go/protocol"
 
 	"github.com/limuhua/cdn-cert/internal/provider"
 	"github.com/limuhua/cdn-cert/internal/target"
@@ -48,6 +50,94 @@ func (i ucloudErrorInfo) code() string {
 	return ""
 }
 
+// ucloudListFailureReason returns a fixed, non-sensitive reason token for a
+// domain-list client sentinel so log lines stay clear without echoing remote
+// text.
+func ucloudListFailureReason(err error) string {
+	switch {
+	case errors.Is(err, errUCloudPaginationLimit):
+		return "pagination_limit"
+	case errors.Is(err, errUCloudPaginationRepeat):
+		return "pagination_repeat"
+	case errors.Is(err, errUCloudPaginationIncomplete):
+		return "pagination_incomplete"
+	case errors.Is(err, errUCloudTotalCountInvalid):
+		return "total_count_invalid"
+	case errors.Is(err, errUCloudUnusableDomainID):
+		return "unusable_domain_id"
+	case errors.Is(err, provider.ErrResponseTooLarge):
+		return "response_too_large"
+	case errors.Is(err, provider.ErrUnreadable):
+		return "unreadable_response"
+	default:
+		return "request_error"
+	}
+}
+
+// ucloudListInternalMessage maps list-specific client sentinels to explicit
+// Internal texts. The messages never include a remote message, request value,
+// credential, domain id or domain. When wildcard is true the text also states
+// that wildcard expansion cannot continue; the exact-only lookup stays neutral
+// because no wildcard is being expanded.
+func ucloudListInternalMessage(err error, wildcard bool) (string, bool) {
+	var message string
+	switch {
+	case errors.Is(err, errUCloudPaginationLimit):
+		message = "UCloud CDN domain list exceeded the pagination limit"
+	case errors.Is(err, errUCloudPaginationRepeat):
+		message = "UCloud CDN domain list returned a repeated page"
+	case errors.Is(err, errUCloudPaginationIncomplete):
+		message = "UCloud CDN domain list ended before all domains were listed"
+	case errors.Is(err, errUCloudTotalCountInvalid):
+		message = "UCloud CDN domain list reported an inconsistent total count"
+	case errors.Is(err, errUCloudUnusableDomainID):
+		message = "UCloud CDN domain list contained an unusable domain id"
+	case errors.Is(err, provider.ErrResponseTooLarge):
+		message = "UCloud CDN domain list response exceeded the size limit"
+	case errors.Is(err, provider.ErrUnreadable):
+		message = "UCloud CDN domain list response was unreadable"
+	default:
+		return "", false
+	}
+	if wildcard {
+		message += "; wildcard expansion cannot continue"
+	}
+	return message, true
+}
+
+// ucloudListFailure maps a GetUcdnDomainInfoList client error. List-specific
+// sentinels become explicit Internal errors. Other errors use the shared
+// mapper; when wildcard is true a credential InvalidConfig error gains a hint
+// naming the GetUcdnDomainInfoList permission wildcard expansion needs, while
+// an exact-only lookup keeps the shared credential text. The text never
+// includes a credential, domain id or domain.
+func ucloudListFailure(err error, publicKey string, wildcard bool) error {
+	if err == nil {
+		return nil
+	}
+	if message, ok := ucloudListInternalMessage(err, wildcard); ok {
+		sdk.Warnf("UCloud CDN domain list failed provider=%s reason=%s", Kind, ucloudListFailureReason(err))
+		return sdk.Internal(message)
+	}
+	mapped, _ := ucloudFailure(err, publicKey)
+	if !wildcard {
+		return mapped
+	}
+	var rpcErr *protocol.Error
+	if !errors.As(mapped, &rpcErr) || rpcErr.Code != protocol.CodeInvalidConfig {
+		return mapped
+	}
+	data, ok := rpcErr.Data.(protocol.InvalidConfigData)
+	if !ok || (data.Field != fieldUCloudPublicKey && data.Field != fieldUCloudPrivateKey) {
+		return mapped
+	}
+	return &protocol.Error{
+		Code:    rpcErr.Code,
+		Message: rpcErr.Message + ". Expanding wildcard CDN domains also requires the GetUcdnDomainInfoList permission.",
+		Data:    rpcErr.Data,
+	}
+}
+
 // ucloudFailure turns a client error into a JSON-RPC error and reports whether
 // the handler should annotate it with the domain entry index. Remote messages,
 // domains, credentials, domain ids and certificate material never enter the
@@ -55,6 +145,11 @@ func (i ucloudErrorInfo) code() string {
 func ucloudFailure(err error, publicKey string) (error, bool) {
 	if err == nil {
 		return nil, false
+	}
+	// A per-call context deadline or cancellation is reported as a canceled
+	// deploy even when the outer deploy timeout is still alive.
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+		return provider.ErrDeployCanceled, false
 	}
 
 	info := ucloudErrorInfo{}

@@ -38,6 +38,15 @@ type fastlyConfig struct {
 	APIToken      string
 	Configuration string
 	CDNDomains    []string
+
+	// expansion records how wildcard entries were replaced with actual TLS
+	// domains that already have activations in Fastly, so a later Push or
+	// DryRun failure can name the original config entry without echoing the
+	// domain. The zero value is inactive.
+	expansion provider.Expansion
+	// client caches the client created during wildcard expansion so Push and
+	// DryRun reuse it instead of building a second HTTP client.
+	client *fastlyClient
 }
 
 func (c fastlyConfig) Domains() []string { return c.CDNDomains }
@@ -61,7 +70,10 @@ func parseFastlyConfig(values map[string]string) (fastlyConfig, error) {
 			"TLS Configuration ID must be an alphanumeric identifier of at most 64 characters")
 	}
 
-	domains, err := target.ParseDomains(values[target.FieldCDNDomain])
+	// Wildcard entries are syntactic only: ExpandConfig replaces each wildcard
+	// with the TLS domains that already have activations in Fastly before
+	// deployment.
+	domains, err := target.ParseDomainsAllowWildcards(values[target.FieldCDNDomain])
 	if err != nil {
 		return fastlyConfig{}, err
 	}
@@ -74,6 +86,8 @@ func parseFastlyConfig(values map[string]string) (fastlyConfig, error) {
 type fastlyProvider struct {
 	newDoer func() provider.HTTPDoer
 }
+
+var _ provider.ConfigExpander = (*fastlyProvider)(nil)
 
 // New returns the Fastly CDN provider.
 func New() provider.Provider {
@@ -103,6 +117,89 @@ func (p *fastlyProvider) client(cfg fastlyConfig) *fastlyClient {
 	return newFastlyClient(cfg.APIToken, newDoer())
 }
 
+// clientFor reuses the client created by ExpandConfig when the config was
+// expanded, so one wildcard deploy operation owns one HTTP client.
+func (p *fastlyProvider) clientFor(cfg fastlyConfig) *fastlyClient {
+	if cfg.client != nil {
+		return cfg.client
+	}
+	return p.client(cfg)
+}
+
+// ExpandConfig replaces "*.base" entries with the TLS domains that already
+// have activations visible to the token, optionally scoped to the configured
+// TLS configuration. Exact entries stay in place, wildcard matches are sorted
+// lexicographically, and every entry is de-duplicated in first-seen order. A
+// config without any wildcard is returned unchanged and never calls the API.
+func (p *fastlyProvider) ExpandConfig(ctx context.Context, cfg provider.Config) (provider.Config, error) {
+	c, ok := cfg.(fastlyConfig)
+	if !ok {
+		return nil, sdk.Internal("internal provider configuration mismatch")
+	}
+
+	if !provider.HasWildcard(c.CDNDomains) {
+		return c, nil
+	}
+
+	if ctx.Err() != nil {
+		return nil, provider.ErrDeployCanceled
+	}
+	client := p.client(c)
+	configIDs, requestID, err := client.listConfigurations(ctx)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, provider.ErrDeployCanceled
+		}
+		// Expansion errors are ordinary errors, never DomainFailure: the
+		// expanded list does not exist yet.
+		failure, _ := fastlyFailure(err)
+		return nil, failure
+	}
+	if c.Configuration != "" && !fastlyContainsID(configIDs, c.Configuration) {
+		return nil, sdk.InvalidConfig(fieldFastlyTLSConfigurationID,
+			"Fastly CDN did not find the configured TLS configuration. Check the TLS Configuration ID")
+	}
+	if ctx.Err() != nil {
+		return nil, provider.ErrDeployCanceled
+	}
+
+	candidates, listRequestID, err := client.listActivationDomains(ctx, c.Configuration)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, provider.ErrDeployCanceled
+		}
+		failure, _ := fastlyFailure(err)
+		return nil, failure
+	}
+	if requestID == "" {
+		requestID = listRequestID
+	}
+	if ctx.Err() != nil {
+		return nil, provider.ErrDeployCanceled
+	}
+	sdk.Infof("fastly TLS activation domain list provider=%s domains=%d request_id=%s",
+		Kind, len(candidates), requestID)
+
+	zeroMatchMessage := func(entry, total int) string {
+		if c.Configuration != "" {
+			return fmt.Sprintf("wildcard entry %d of %d matched no CDN domains: only domains with TLS activations visible to this token in the configured TLS configuration participate; ensure the domain has a TLS activation in Fastly first", entry, total)
+		}
+		return fmt.Sprintf("wildcard entry %d of %d matched no CDN domains: only domains with TLS activations visible to this token participate; ensure the domain has a TLS activation in Fastly first", entry, total)
+	}
+	expanded, expansion, err := provider.ExpandWildcardDomains(ctx, c.CDNDomains, candidates, zeroMatchMessage)
+	if err != nil {
+		return nil, err
+	}
+	if ctx.Err() != nil {
+		return nil, provider.ErrDeployCanceled
+	}
+
+	c.CDNDomains = expanded
+	c.expansion = expansion
+	c.client = client
+	return c, nil
+}
+
 func (p *fastlyProvider) DryRun(ctx context.Context, cfg provider.Config) (provider.Result, error) {
 	c, ok := cfg.(fastlyConfig)
 	if !ok {
@@ -112,7 +209,7 @@ func (p *fastlyProvider) DryRun(ctx context.Context, cfg provider.Config) (provi
 		return provider.Result{}, provider.ErrDeployCanceled
 	}
 
-	client := p.client(c)
+	client := p.clientFor(c)
 	configIDs, requestID, err := client.listConfigurations(ctx)
 	if err != nil {
 		if ctx.Err() != nil {
@@ -142,7 +239,11 @@ func (p *fastlyProvider) DryRun(ctx context.Context, cfg provider.Config) (provi
 			}
 			failure, annotate := fastlyFailure(err)
 			if annotate {
-				return provider.Result{}, &provider.DomainFailure{Entry: i + 1, Err: failure}
+				return provider.Result{}, &provider.DomainFailure{
+					Entry:    i + 1,
+					Expanded: c.expansion.Active(),
+					Err:      c.expansion.Annotate(failure, i),
+				}
 			}
 			return provider.Result{}, failure
 		}
@@ -186,7 +287,7 @@ func (p *fastlyProvider) Push(ctx context.Context, cfg provider.Config, cert sdk
 		return provider.Result{}, sdk.Internal("Fastly CDN could not parse the leaf certificate")
 	}
 
-	client := p.client(c)
+	client := p.clientFor(c)
 	configIDs, requestID, err := client.listConfigurations(ctx)
 	if err != nil {
 		if ctx.Err() != nil {
@@ -216,7 +317,11 @@ func (p *fastlyProvider) Push(ctx context.Context, cfg provider.Config, cert sdk
 			}
 			failure, annotate := fastlyFailure(err)
 			if annotate {
-				return provider.Result{}, &provider.DomainFailure{Entry: i + 1, Err: failure}
+				return provider.Result{}, &provider.DomainFailure{
+					Entry:    i + 1,
+					Expanded: c.expansion.Active(),
+					Err:      c.expansion.Annotate(failure, i),
+				}
 			}
 			return provider.Result{}, failure
 		}
@@ -264,8 +369,13 @@ func (p *fastlyProvider) Push(ctx context.Context, cfg provider.Config, cert sdk
 			requestID = callRequestID
 		}
 		if entry := fastlyFirstMissingDomain(certificateDomains, c.CDNDomains); entry != 0 {
-			return provider.Result{}, &provider.DomainFailure{Entry: entry, Err: sdk.InvalidConfig(target.FieldCDNDomain,
-				"Fastly CDN did not derive every configured CDN domain from the uploaded certificate. Ensure the certificate SAN contains each exact hostname and the chain is valid")}
+			missingErr := sdk.InvalidConfig(target.FieldCDNDomain,
+				"Fastly CDN did not derive every configured CDN domain from the uploaded certificate. Ensure the certificate SAN covers each exact hostname and the chain is valid")
+			return provider.Result{}, &provider.DomainFailure{
+				Entry:    entry,
+				Expanded: c.expansion.Active(),
+				Err:      c.expansion.Annotate(missingErr, entry-1),
+			}
 		}
 		certificateID = newID
 	}
@@ -294,7 +404,11 @@ func (p *fastlyProvider) Push(ctx context.Context, cfg provider.Config, cert sdk
 			}
 			failure, annotate := fastlyFailure(err)
 			if annotate {
-				return provider.Result{}, &provider.DomainFailure{Entry: i + 1, Err: failure}
+				return provider.Result{}, &provider.DomainFailure{
+					Entry:    i + 1,
+					Expanded: c.expansion.Active(),
+					Err:      c.expansion.Annotate(failure, i),
+				}
 			}
 			return provider.Result{}, failure
 		}
@@ -369,11 +483,16 @@ func fastlySerialMatches(value string, serial *big.Int) bool {
 	return parsed.Cmp(serial) == 0
 }
 
+// fastlyFirstMissingDomain returns the one-based position of the first wanted
+// concrete domain that is not covered by the certificate domains Fastly
+// derived. Fastly may derive the leaf certificate's wildcard SAN instead of
+// every concrete hostname, so a derived single-level wildcard covers matching
+// concrete hosts while exact derived names still match exactly.
 func fastlyFirstMissingDomain(certificateDomains, wanted []string) int {
 	for i, domain := range wanted {
 		found := false
 		for _, certificateDomain := range certificateDomains {
-			if target.NormalizeDomain(certificateDomain) == target.NormalizeDomain(domain) {
+			if target.DNSNameMatches(certificateDomain, domain) {
 				found = true
 				break
 			}

@@ -95,8 +95,6 @@ func aliyunFailureReason(err error) string {
 		return "pagination_incomplete"
 	case errors.Is(err, errAliyunTotalCountInvalid):
 		return "total_count_invalid"
-	case errors.Is(err, errAliyunInvalidDomainName):
-		return "invalid_domain_name"
 	case errors.Is(err, errAliyunResponseTooLarge):
 		return "response_too_large"
 	case errors.Is(err, errAliyunUnreadable):
@@ -121,8 +119,6 @@ func describeUserDomainsInternalMessage(err error) (string, bool) {
 		return "Aliyun CDN domain list ended before all domains were listed; wildcard expansion cannot continue", true
 	case errors.Is(err, errAliyunTotalCountInvalid):
 		return "Aliyun CDN domain list reported an inconsistent total count; wildcard expansion cannot continue", true
-	case errors.Is(err, errAliyunInvalidDomainName):
-		return "Aliyun CDN domain list contained an invalid domain name; wildcard expansion cannot continue", true
 	case errors.Is(err, errAliyunResponseTooLarge):
 		return "Aliyun CDN domain list response exceeded the size limit; wildcard expansion cannot continue", true
 	case errors.Is(err, errAliyunUnreadable):

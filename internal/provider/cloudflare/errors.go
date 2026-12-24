@@ -1,12 +1,14 @@
 package cloudflare
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strconv"
 	"strings"
 
 	sdk "github.com/nginxui/plugin-sdk-go"
+	"github.com/nginxui/plugin-sdk-go/protocol"
 
 	"github.com/limuhua/cdn-cert/internal/provider"
 )
@@ -38,6 +40,11 @@ func (e *cloudflareAPIError) Error() string {
 func cloudflareFailure(err error, apiToken string) error {
 	if err == nil {
 		return nil
+	}
+	// A per-call context deadline or cancellation is reported as a canceled
+	// deploy even when the outer deploy timeout is still alive.
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+		return provider.ErrDeployCanceled
 	}
 
 	info := cloudflareAPIError{}
@@ -97,6 +104,73 @@ func cloudflareZoneError(codes []string, zoneRelated bool) bool {
 		}
 	}
 	return false
+}
+
+// cloudflareDNSRecordFailureReason returns a fixed, non-sensitive reason token
+// for a DNS record list error that is not a classified cloudflareAPIError.
+func cloudflareDNSRecordFailureReason(err error) string {
+	switch {
+	case errors.Is(err, errCloudflareDNSRecordPaginationLimit):
+		return "pagination_limit"
+	case errors.Is(err, errCloudflareDNSRecordPaginationIncomplete):
+		return "pagination_incomplete"
+	case errors.Is(err, provider.ErrResponseTooLarge):
+		return "response_too_large"
+	case errors.Is(err, provider.ErrUnreadable):
+		return "unreadable_response"
+	default:
+		return "request_error"
+	}
+}
+
+// dnsRecordsFailure maps a zone DNS record list error for wildcard expansion.
+// List-specific failures become clear Internal errors. A credential or
+// permission failure still names the api_token field, and its hint mentions
+// the extra Zone DNS Read permission the DNS list call needs. The text never
+// includes a token, zone id, domain or remote message.
+func dnsRecordsFailure(err error, apiToken string) error {
+	if err == nil {
+		return nil
+	}
+	// A per-call context deadline or cancellation is reported as a canceled
+	// deploy even when the outer deploy timeout is still alive.
+	if errors.Is(err, provider.ErrDeployCanceled) ||
+		errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+		return provider.ErrDeployCanceled
+	}
+	switch {
+	case errors.Is(err, errCloudflareDNSRecordPaginationLimit):
+		sdk.Warnf("Cloudflare CDN DNS record list failed provider=%s reason=%s",
+			Kind, cloudflareDNSRecordFailureReason(err))
+		return sdk.Internal("Cloudflare CDN DNS record list exceeded the pagination limit; wildcard expansion cannot continue")
+	case errors.Is(err, errCloudflareDNSRecordPaginationIncomplete):
+		sdk.Warnf("Cloudflare CDN DNS record list failed provider=%s reason=%s",
+			Kind, cloudflareDNSRecordFailureReason(err))
+		return sdk.Internal("Cloudflare CDN DNS record list was incomplete because it ended before all pages were listed; wildcard expansion cannot continue")
+	case errors.Is(err, provider.ErrResponseTooLarge):
+		sdk.Warnf("Cloudflare CDN DNS record list failed provider=%s reason=%s",
+			Kind, cloudflareDNSRecordFailureReason(err))
+		return sdk.Internal("Cloudflare CDN DNS record list response exceeded the size limit; wildcard expansion cannot continue")
+	case errors.Is(err, provider.ErrUnreadable):
+		sdk.Warnf("Cloudflare CDN DNS record list failed provider=%s reason=%s",
+			Kind, cloudflareDNSRecordFailureReason(err))
+		return sdk.Internal("Cloudflare CDN DNS record list response was unreadable; wildcard expansion cannot continue")
+	}
+
+	mapped := cloudflareFailure(err, apiToken)
+	var rpcErr *protocol.Error
+	if !errors.As(mapped, &rpcErr) || rpcErr.Code != protocol.CodeInvalidConfig {
+		return mapped
+	}
+	data, ok := rpcErr.Data.(protocol.InvalidConfigData)
+	if !ok || data.Field != fieldAPIToken {
+		return mapped
+	}
+	return &protocol.Error{
+		Code:    rpcErr.Code,
+		Message: rpcErr.Message + ". Expanding wildcard CDN domains also requires the Zone DNS Read permission.",
+		Data:    rpcErr.Data,
+	}
 }
 
 func cloudflareTokenMessage(codes []string) string {

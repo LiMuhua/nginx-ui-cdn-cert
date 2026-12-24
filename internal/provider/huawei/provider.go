@@ -45,6 +45,14 @@ type huaweiConfig struct {
 	AccessKeySecret     string
 	EnterpriseProjectID string
 	CDNDomains          []string
+
+	// expansion records how wildcard entries were expanded into actual
+	// domains so later per-domain failures can name the original config
+	// entry without echoing the domain. It is inactive before expansion.
+	expansion provider.Expansion
+	// client caches the list client created during expansion so Push and
+	// DryRun for a wildcard config reuse it instead of building a second one.
+	client *huaweiClient
 }
 
 func (c huaweiConfig) Domains() []string { return c.CDNDomains }
@@ -62,7 +70,10 @@ func parseHuaweiConfig(values map[string]string) (huaweiConfig, error) {
 		return huaweiConfig{}, sdk.InvalidConfig(target.FieldAccessKeySecret, "AccessKey Secret is required")
 	}
 
-	domains, err := target.ParseDomains(values[target.FieldCDNDomain])
+	// Wildcard entries are syntactic only: ExpandConfig lists the account's
+	// CDN domains and replaces each wildcard with the matching online domains
+	// before deployment.
+	domains, err := target.ParseDomainsAllowWildcards(values[target.FieldCDNDomain])
 	if err != nil {
 		return huaweiConfig{}, err
 	}
@@ -75,6 +86,11 @@ func parseHuaweiConfig(values map[string]string) (huaweiConfig, error) {
 type huaweiProvider struct {
 	newDoer func() provider.HTTPDoer
 }
+
+var (
+	_ provider.Provider       = (*huaweiProvider)(nil)
+	_ provider.ConfigExpander = (*huaweiProvider)(nil)
+)
 
 // New returns the Huawei Cloud CDN provider.
 func New() provider.Provider {
@@ -104,13 +120,71 @@ func (p *huaweiProvider) client(cfg huaweiConfig) *huaweiClient {
 	return newHuaweiClient(cfg.AccessKeyID, cfg.AccessKeySecret, newDoer())
 }
 
+// clientFor reuses the client created by ExpandConfig when the config was
+// expanded, so one wildcard deploy operation owns one HTTP client.
+func (p *huaweiProvider) clientFor(cfg huaweiConfig) *huaweiClient {
+	if cfg.client != nil {
+		return cfg.client
+	}
+	return p.client(cfg)
+}
+
+// ExpandConfig replaces "*.base" entries with the account's actual online CDN
+// domains that match them. Exact entries stay in place, wildcard matches are
+// sorted lexicographically, and every entry is de-duplicated in first-seen
+// order. A config without any wildcard is returned unchanged and never lists
+// account domains, so an AccessKey with only certificate permissions keeps
+// working.
+func (p *huaweiProvider) ExpandConfig(ctx context.Context, cfg provider.Config) (provider.Config, error) {
+	c, ok := cfg.(huaweiConfig)
+	if !ok {
+		return nil, sdk.Internal("internal provider configuration mismatch")
+	}
+	if !provider.HasWildcard(c.CDNDomains) {
+		return c, nil
+	}
+	if ctx.Err() != nil {
+		return nil, provider.ErrDeployCanceled
+	}
+
+	client := p.client(c)
+	list, err := client.listDomains(ctx, c.EnterpriseProjectID)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, provider.ErrDeployCanceled
+		}
+		return nil, huaweiListFailure(err)
+	}
+	if ctx.Err() != nil {
+		return nil, provider.ErrDeployCanceled
+	}
+	// The listed online domains are normalized and unique. The request id and
+	// count are safe to log; domain names never are.
+	sdk.Infof("huawei domain list provider=%s domains=%d request_id=%s", Kind, len(list.domains), list.requestID)
+
+	expanded, expansion, err := provider.ExpandWildcardDomains(ctx, c.CDNDomains, list.domains, func(entry, total int) string {
+		return fmt.Sprintf("wildcard entry %d of %d matched no online Huawei Cloud CDN domains; only online Huawei Cloud CDN domains participate in matching, and non-online domains must be enabled or fixed in the Huawei Cloud CDN console first", entry, total)
+	})
+	if ctx.Err() != nil {
+		return nil, provider.ErrDeployCanceled
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	c.CDNDomains = expanded
+	c.expansion = expansion
+	c.client = client
+	return c, nil
+}
+
 func (p *huaweiProvider) DryRun(ctx context.Context, cfg provider.Config) (provider.Result, error) {
 	c, ok := cfg.(huaweiConfig)
 	if !ok {
 		return provider.Result{}, sdk.Internal("internal provider configuration mismatch")
 	}
 
-	client := p.client(c)
+	client := p.clientFor(c)
 	var result provider.Result
 	for i, domain := range c.CDNDomains {
 		if ctx.Err() != nil {
@@ -123,7 +197,12 @@ func (p *huaweiProvider) DryRun(ctx context.Context, cfg provider.Config) (provi
 			}
 			failure, annotate := huaweiFailure(err, c.AccessKeyID)
 			if annotate {
-				return provider.Result{}, &provider.DomainFailure{Entry: i + 1, Err: failure}
+				failure = c.expansion.Annotate(failure, i)
+				return provider.Result{}, &provider.DomainFailure{
+					Entry:    i + 1,
+					Expanded: c.expansion.Active(),
+					Err:      failure,
+				}
 			}
 			return provider.Result{}, failure
 		}
@@ -131,7 +210,11 @@ func (p *huaweiProvider) DryRun(ctx context.Context, cfg provider.Config) (provi
 			return provider.Result{}, provider.ErrDeployCanceled
 		}
 		if !detail.found {
-			return provider.Result{}, &provider.DomainFailure{Entry: i + 1, Err: huaweiMissingDomainFailure()}
+			return provider.Result{}, &provider.DomainFailure{
+				Entry:    i + 1,
+				Expanded: c.expansion.Active(),
+				Err:      c.expansion.Annotate(huaweiMissingDomainFailure(), i),
+			}
 		}
 		if i == 0 {
 			result.RequestID = detail.requestID
@@ -155,7 +238,7 @@ func (p *huaweiProvider) Push(ctx context.Context, cfg provider.Config, cert sdk
 			huaweiMaxChainBytes/1024))
 	}
 
-	client := p.client(c)
+	client := p.clientFor(c)
 	certName := huaweiCertName(chain)
 
 	// UpdateDomainMultiCertificates replaces the whole HTTPS setting set. Read
@@ -173,8 +256,16 @@ func (p *huaweiProvider) Push(ctx context.Context, cfg provider.Config, cert sdk
 			if ctx.Err() != nil {
 				return provider.Result{}, provider.ErrDeployCanceled
 			}
-			failure, _ := huaweiFailure(err, c.AccessKeyID)
-			return provider.Result{}, &provider.DomainFailure{Entry: i + 1, Err: failure}
+			failure, annotate := huaweiFailure(err, c.AccessKeyID)
+			if annotate {
+				failure = c.expansion.Annotate(failure, i)
+				return provider.Result{}, &provider.DomainFailure{
+					Entry:    i + 1,
+					Expanded: c.expansion.Active(),
+					Err:      failure,
+				}
+			}
+			return provider.Result{}, failure
 		}
 		if ctx.Err() != nil {
 			return provider.Result{}, provider.ErrDeployCanceled
@@ -210,8 +301,16 @@ func (p *huaweiProvider) Push(ctx context.Context, cfg provider.Config, cert sdk
 				if ctx.Err() != nil {
 					return provider.Result{}, provider.ErrDeployCanceled
 				}
-				failure, _ := huaweiFailure(err, c.AccessKeyID)
-				return provider.Result{}, &provider.DomainFailure{Entry: entries[0] + 1, Err: failure}
+				failure, annotate := huaweiFailure(err, c.AccessKeyID)
+				if annotate {
+					failure = c.expansion.Annotate(failure, entries[0])
+					return provider.Result{}, &provider.DomainFailure{
+						Entry:    entries[0] + 1,
+						Expanded: c.expansion.Active(),
+						Err:      failure,
+					}
+				}
+				return provider.Result{}, failure
 			}
 			if ctx.Err() != nil {
 				return provider.Result{}, provider.ErrDeployCanceled
@@ -221,9 +320,12 @@ func (p *huaweiProvider) Push(ctx context.Context, cfg provider.Config, cert sdk
 				if index >= len(batch) {
 					index = 0
 				}
+				expandedIndex := entries[index]
+				failure := sdk.InvalidConfig(target.FieldCDNDomain, huaweiDomainMessage(outcome.failureCode))
 				return provider.Result{}, &provider.DomainFailure{
-					Entry: entries[index] + 1,
-					Err:   sdk.InvalidConfig(target.FieldCDNDomain, huaweiDomainMessage(outcome.failureCode)),
+					Entry:    expandedIndex + 1,
+					Expanded: c.expansion.Active(),
+					Err:      c.expansion.Annotate(failure, expandedIndex),
 				}
 			}
 			if firstBatch {

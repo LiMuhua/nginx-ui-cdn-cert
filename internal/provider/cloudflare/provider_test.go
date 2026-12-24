@@ -16,8 +16,9 @@ import (
 )
 
 var (
-	_ provider.Provider = (*cloudflareProvider)(nil)
-	_ provider.Config   = cloudflareConfig{}
+	_ provider.Provider       = (*cloudflareProvider)(nil)
+	_ provider.ConfigExpander = (*cloudflareProvider)(nil)
+	_ provider.Config         = cloudflareConfig{}
 )
 
 const (

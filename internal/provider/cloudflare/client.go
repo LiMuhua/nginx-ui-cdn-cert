@@ -12,12 +12,29 @@ import (
 	"strings"
 
 	"github.com/limuhua/cdn-cert/internal/provider"
+	"github.com/limuhua/cdn-cert/internal/target"
+)
+
+const (
+	cloudflareDNSRecordPageSize = 100
+	// cloudflareDNSRecordMaxPagesDefault caps DNS record pagination so a
+	// misbehaving endpoint cannot loop forever.
+	cloudflareDNSRecordMaxPagesDefault = 1000
+)
+
+var (
+	errCloudflareDNSRecordPaginationLimit      = errors.New("Cloudflare CDN DNS record list exceeded the pagination limit")
+	errCloudflareDNSRecordPaginationIncomplete = errors.New("Cloudflare CDN DNS record list ended before the reported total pages")
 )
 
 type cloudflareClient struct {
 	baseURL  string
 	apiToken string
 	doer     provider.HTTPDoer
+	// maxPages is the DNS record pagination cap; tests shrink it through the
+	// field, so they do not mutate shared state. Production clients use the
+	// 1000-page default.
+	maxPages int
 }
 
 func newCloudflareClient(apiToken string, doer provider.HTTPDoer) *cloudflareClient {
@@ -25,6 +42,7 @@ func newCloudflareClient(apiToken string, doer provider.HTTPDoer) *cloudflareCli
 		baseURL:  cloudflareAPIBase,
 		apiToken: apiToken,
 		doer:     doer,
+		maxPages: cloudflareDNSRecordMaxPagesDefault,
 	}
 }
 
@@ -182,6 +200,100 @@ func (c *cloudflareClient) listCustomCertificates(ctx context.Context, zoneID st
 		}
 	}
 	return certs, requestID, nil
+}
+
+type cloudflareDNSRecord struct {
+	Name    string `json:"name"`
+	Type    string `json:"type"`
+	Proxied bool   `json:"proxied"`
+}
+
+// cloudflareDNSRecordList is the collected result of the zone DNS record
+// listing. Only proxied A, AAAA and CNAME hostnames are retained, normalized
+// and de-duplicated once here so wildcard expansion can match them directly.
+// The hostnames are used only for matching and are never logged or returned to
+// the user.
+type cloudflareDNSRecordList struct {
+	requestID string
+	domains   []string
+}
+
+// listProxiedDNSRecords lists the proxied A, AAAA and CNAME DNS records in one
+// Cloudflare zone. Cloudflare is asked for proxied records explicitly, and the
+// type and proxied flags are checked again locally in case the endpoint ignores
+// the query. Names are normalized and de-duplicated; malformed or wildcard
+// remote names are left for the shared wildcard expansion helper to skip.
+// Pagination stops at result_info.total_pages when present; when total_pages
+// is absent, non-empty pages continue until an empty page. An empty page before
+// total_pages fails with an incomplete-list sentinel, and the page cap bounds
+// a misbehaving endpoint.
+func (c *cloudflareClient) listProxiedDNSRecords(ctx context.Context, zoneID string) (cloudflareDNSRecordList, error) {
+	var list cloudflareDNSRecordList
+	path := "/zones/" + url.PathEscape(zoneID) + "/dns_records"
+	seen := make(map[string]struct{})
+	for page := 1; ; page++ {
+		if err := ctx.Err(); err != nil {
+			return cloudflareDNSRecordList{}, err
+		}
+		if page > c.maxPages {
+			return cloudflareDNSRecordList{}, errCloudflareDNSRecordPaginationLimit
+		}
+
+		query := url.Values{}
+		query.Set("proxied", "true")
+		query.Set("page", strconv.Itoa(page))
+		query.Set("per_page", strconv.Itoa(cloudflareDNSRecordPageSize))
+		callResult, err := c.call(ctx, http.MethodGet, path, query, nil)
+		if err != nil {
+			return cloudflareDNSRecordList{}, err
+		}
+		if list.requestID == "" {
+			list.requestID = callResult.requestID
+		}
+
+		rawResult := bytes.TrimSpace(callResult.result)
+		if len(rawResult) == 0 || bytes.Equal(rawResult, []byte("null")) {
+			return cloudflareDNSRecordList{}, provider.ErrUnreadable
+		}
+		var records []cloudflareDNSRecord
+		if err := json.Unmarshal(rawResult, &records); err != nil {
+			return cloudflareDNSRecordList{}, provider.ErrUnreadable
+		}
+		for _, record := range records {
+			if !record.Proxied || !cloudflareProxiedRecordType(record.Type) {
+				continue
+			}
+			name := target.NormalizeDomain(record.Name)
+			if name == "" {
+				continue
+			}
+			if _, ok := seen[name]; ok {
+				continue
+			}
+			seen[name] = struct{}{}
+			list.domains = append(list.domains, name)
+		}
+		if len(records) == 0 {
+			if callResult.totalPages > page {
+				return cloudflareDNSRecordList{}, errCloudflareDNSRecordPaginationIncomplete
+			}
+			return list, nil
+		}
+		if callResult.totalPages > 0 && page >= callResult.totalPages {
+			return list, nil
+		}
+	}
+}
+
+// cloudflareProxiedRecordType reports whether a DNS record type can serve CDN
+// traffic through Cloudflare.
+func cloudflareProxiedRecordType(recordType string) bool {
+	switch strings.ToUpper(strings.TrimSpace(recordType)) {
+	case "A", "AAAA", "CNAME":
+		return true
+	default:
+		return false
+	}
 }
 
 type cloudflarePatchCertificateRequest struct {

@@ -1,6 +1,7 @@
 package fastly
 
 import (
+	"context"
 	"errors"
 	"fmt"
 
@@ -14,6 +15,7 @@ type fastlyOperation int
 
 const (
 	fastlyOpListConfigurations fastlyOperation = iota
+	fastlyOpListActivationDomains
 	fastlyOpListActivations
 	fastlyOpCreatePrivateKey
 	fastlyOpCreateCertificate
@@ -54,6 +56,11 @@ func fastlyFailure(err error) (error, bool) {
 	if err == nil {
 		return nil, false
 	}
+	// A per-call context deadline or cancellation is reported as a canceled
+	// deploy even when the outer deploy timeout is still alive.
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+		return provider.ErrDeployCanceled, false
+	}
 
 	info := fastlyAPIError{}
 	var apiErr *fastlyAPIError
@@ -65,11 +72,19 @@ func fastlyFailure(err error) (error, bool) {
 		Kind, info.HTTPStatus, info.RequestID)
 
 	switch {
+	case errors.Is(err, errFastlyConfigurationPaginationLimit):
+		return sdk.Internal("Fastly CDN TLS configuration list exceeded the pagination limit"), false
+	case errors.Is(err, errFastlyPaginationIncomplete):
+		return sdk.Internal("Fastly CDN TLS activation list was incomplete because it ended before all pages were listed"), false
+	case errors.Is(err, errFastlyPaginationLimit):
+		return sdk.Internal("Fastly CDN TLS activation list exceeded the pagination limit"), false
 	case info.HTTPStatus == 401 || info.HTTPStatus == 403:
 		return sdk.InvalidConfig(fieldFastlyAPIToken,
 			"Fastly CDN rejected the API token. Check that it is valid and has TLS management permission"), false
 	case info.HTTPStatus == 404:
 		switch {
+		case info.Operation == fastlyOpListActivationDomains:
+			return sdk.Internal(provider.RemoteFailureText(Label, "", info.HTTPStatus)), false
 		case info.ConfigurationRelated:
 			return sdk.InvalidConfig(fieldFastlyTLSConfigurationID,
 				"Fastly CDN did not find the configured TLS configuration. Check the TLS Configuration ID"), false
@@ -81,6 +96,8 @@ func fastlyFailure(err error) (error, bool) {
 		}
 	case info.HTTPStatus == 400 || info.HTTPStatus == 422:
 		switch {
+		case info.Operation == fastlyOpListActivationDomains:
+			return sdk.Internal(provider.RemoteFailureText(Label, "", info.HTTPStatus)), false
 		case info.ConfigurationRelated:
 			return sdk.InvalidConfig(fieldFastlyTLSConfigurationID,
 				"Fastly CDN rejected the TLS configuration. Check the TLS Configuration ID"), false

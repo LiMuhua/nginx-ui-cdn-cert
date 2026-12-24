@@ -501,11 +501,11 @@ func TestHuaweiConfigValidation(t *testing.T) {
 			field: target.FieldCDNDomain,
 		},
 		{
-			name: "invalid domain",
+			name: "malformed wildcard domain",
 			values: map[string]string{
 				target.FieldAccessKeyID:     huaweiTestAccessKey,
 				target.FieldAccessKeySecret: huaweiTestSecretKey,
-				target.FieldCDNDomain:       "*.example.com",
+				target.FieldCDNDomain:       "a*.example.com",
 			},
 			field: target.FieldCDNDomain,
 		},

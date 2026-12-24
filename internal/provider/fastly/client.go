@@ -5,18 +5,39 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 
 	"github.com/limuhua/cdn-cert/internal/provider"
+	"github.com/limuhua/cdn-cert/internal/target"
+)
+
+const (
+	fastlyActivationPageSize    = 100
+	fastlyConfigurationPageSize = 100
+
+	// fastlyActivationMaxPagesDefault caps TLS list pagination so a
+	// misbehaving endpoint cannot loop forever.
+	fastlyActivationMaxPagesDefault = 1000
+)
+
+var (
+	errFastlyPaginationLimit              = errors.New("Fastly CDN TLS activation list exceeded the pagination limit")
+	errFastlyPaginationIncomplete         = errors.New("Fastly CDN TLS activation list ended before all pages were listed")
+	errFastlyConfigurationPaginationLimit = fmt.Errorf("Fastly CDN TLS configuration list: %w", errFastlyPaginationLimit)
 )
 
 type fastlyClient struct {
 	baseURL  string
 	apiToken string
 	doer     provider.HTTPDoer
+	// maxPages is the TLS activation pagination cap; tests shrink it through
+	// the field, so they do not mutate shared state.
+	maxPages int
 }
 
 func newFastlyClient(apiToken string, doer provider.HTTPDoer) *fastlyClient {
@@ -24,6 +45,7 @@ func newFastlyClient(apiToken string, doer provider.HTTPDoer) *fastlyClient {
 		baseURL:  fastlyAPIBase,
 		apiToken: apiToken,
 		doer:     doer,
+		maxPages: fastlyActivationMaxPagesDefault,
 	}
 }
 
@@ -37,8 +59,11 @@ type fastlyRelationship struct {
 }
 
 type fastlyActivationResource struct {
-	ID            string `json:"id"`
-	Type          string `json:"type"`
+	ID         string `json:"id"`
+	Type       string `json:"type"`
+	Attributes struct {
+		DeletedAt string `json:"deleted_at"`
+	} `json:"attributes"`
 	Relationships struct {
 		TLSCertificate   fastlyRelationship `json:"tls_certificate"`
 		TLSConfiguration fastlyRelationship `json:"tls_configuration"`
@@ -56,25 +81,137 @@ type fastlyIncludedResource struct {
 }
 
 // listConfigurations verifies the token and returns the visible TLS
-// configuration IDs.
+// configuration IDs. It paginates GET /tls/configurations with page[number]
+// and page[size]=100. Pagination stops when meta.total_pages is reached, when
+// a short page arrives without total_pages, or at the client page cap. A
+// first-page fixture without meta remains compatible because a short first
+// page stops immediately.
 func (c *fastlyClient) listConfigurations(ctx context.Context) ([]string, string, error) {
-	raw, requestID, err := c.call(ctx, http.MethodGet, "/tls/configurations", nil, nil, fastlyOpListConfigurations)
-	if err != nil {
-		return nil, "", err
+	maxPages := c.maxPages
+	if maxPages <= 0 {
+		maxPages = fastlyActivationMaxPagesDefault
 	}
-	var document struct {
-		Data []fastlyResourceRef `json:"data"`
-	}
-	if err := json.Unmarshal(raw, &document); err != nil {
-		return nil, "", provider.ErrUnreadable
-	}
-	ids := make([]string, 0, len(document.Data))
-	for _, resource := range document.Data {
-		if resource.ID != "" {
-			ids = append(ids, resource.ID)
+	var ids []string
+	requestID := ""
+	for page := 1; page <= maxPages; page++ {
+		if err := ctx.Err(); err != nil {
+			return nil, "", err
+		}
+
+		query := url.Values{}
+		query.Set("page[number]", strconv.Itoa(page))
+		query.Set("page[size]", strconv.Itoa(fastlyConfigurationPageSize))
+		raw, callRequestID, err := c.call(ctx, http.MethodGet, "/tls/configurations", query, nil, fastlyOpListConfigurations)
+		if err != nil {
+			return nil, "", err
+		}
+		if requestID == "" {
+			requestID = callRequestID
+		}
+
+		var document struct {
+			Data []fastlyResourceRef `json:"data"`
+			Meta *struct {
+				TotalPages *int `json:"total_pages"`
+			} `json:"meta"`
+		}
+		if err := json.Unmarshal(raw, &document); err != nil {
+			return nil, "", provider.ErrUnreadable
+		}
+		for _, resource := range document.Data {
+			if resource.ID != "" {
+				ids = append(ids, resource.ID)
+			}
+		}
+		if document.Meta != nil && document.Meta.TotalPages != nil {
+			if page >= *document.Meta.TotalPages {
+				return ids, requestID, nil
+			}
+			continue
+		}
+		if len(document.Data) < fastlyConfigurationPageSize {
+			return ids, requestID, nil
 		}
 	}
-	return ids, requestID, nil
+	return nil, "", errFastlyConfigurationPaginationLimit
+}
+
+// listActivationDomains lists every non-deleted TLS activation visible to the
+// token, optionally scoped to one TLS configuration, and returns the unique
+// normalized TLS domain IDs. It sends no domain filter so wildcard expansion
+// can see every activation in scope. Pagination stops when the reported
+// total_pages is reached, when total_pages is absent and an empty page arrives,
+// or at the client page cap; an empty page before total_pages fails with an
+// incomplete-list sentinel. Remote names are normalized and de-duplicated
+// here; the shared expansion helper skips literal wildcard and invalid remote
+// names.
+func (c *fastlyClient) listActivationDomains(ctx context.Context, configurationID string) ([]string, string, error) {
+	maxPages := c.maxPages
+	if maxPages <= 0 {
+		maxPages = fastlyActivationMaxPagesDefault
+	}
+	var domains []string
+	seen := make(map[string]struct{})
+	requestID := ""
+	for page := 1; page <= maxPages; page++ {
+		if err := ctx.Err(); err != nil {
+			return nil, "", err
+		}
+
+		query := url.Values{}
+		query.Set("page[number]", strconv.Itoa(page))
+		query.Set("page[size]", strconv.Itoa(fastlyActivationPageSize))
+		query.Set("include", "tls_certificate,tls_configuration,tls_domain")
+		if configurationID != "" {
+			query.Set("filter[tls_configuration.id]", configurationID)
+		}
+		raw, callRequestID, err := c.call(ctx, http.MethodGet, "/tls/activations", query, nil, fastlyOpListActivationDomains)
+		if err != nil {
+			return nil, "", err
+		}
+		if requestID == "" {
+			requestID = callRequestID
+		}
+
+		var document struct {
+			Data []fastlyActivationResource `json:"data"`
+			Meta *struct {
+				TotalPages *int `json:"total_pages"`
+			} `json:"meta"`
+		}
+		if err := json.Unmarshal(raw, &document); err != nil {
+			return nil, "", provider.ErrUnreadable
+		}
+		totalPages := 0
+		hasTotalPages := document.Meta != nil && document.Meta.TotalPages != nil
+		if hasTotalPages {
+			totalPages = *document.Meta.TotalPages
+		}
+		if len(document.Data) == 0 {
+			if hasTotalPages && page < totalPages {
+				return nil, "", errFastlyPaginationIncomplete
+			}
+			return domains, requestID, nil
+		}
+		for _, resource := range document.Data {
+			if strings.TrimSpace(resource.Attributes.DeletedAt) != "" {
+				continue
+			}
+			domain := target.NormalizeDomain(resource.Relationships.TLSDomain.Data.ID)
+			if domain == "" {
+				continue
+			}
+			if _, ok := seen[domain]; ok {
+				continue
+			}
+			seen[domain] = struct{}{}
+			domains = append(domains, domain)
+		}
+		if hasTotalPages && page >= totalPages {
+			return domains, requestID, nil
+		}
+	}
+	return nil, "", errFastlyPaginationLimit
 }
 
 func (c *fastlyClient) listActivations(ctx context.Context, domain string) ([]fastlyActivation, string, error) {

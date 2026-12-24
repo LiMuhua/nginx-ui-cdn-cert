@@ -1,6 +1,7 @@
 package bunny
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -54,6 +55,11 @@ type bunnyErrorInfo struct {
 func bunnyFailure(err error, apiKey string) (error, bool) {
 	if err == nil {
 		return nil, false
+	}
+	// A per-call context deadline or cancellation is reported as a canceled
+	// deploy even when the outer deploy timeout is still alive.
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+		return provider.ErrDeployCanceled, false
 	}
 
 	info := bunnyErrorInfo{}
