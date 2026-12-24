@@ -8,6 +8,7 @@ import (
 	sdk "github.com/nginxui/plugin-sdk-go"
 	"github.com/nginxui/plugin-sdk-go/protocol"
 
+	"github.com/limuhua/cdn-cert/internal/provider/tencent"
 	"github.com/limuhua/cdn-cert/internal/providertest"
 	"github.com/limuhua/cdn-cert/internal/target"
 )
@@ -93,6 +94,34 @@ func TestValidateRequest(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestValidateRequestTencentWildcardCertificateCoverage(t *testing.T) {
+	handler := handlerWith(tencent.New())
+	config := map[string]string{
+		"secret_id":           "test-id",
+		"secret_key":          "test-secret",
+		target.FieldCDNDomain: "*.example.com",
+	}
+
+	err := handler.ValidateRequest(context.Background(), sdk.DeployValidateRequest{
+		Kind:        tencent.Kind,
+		Config:      config,
+		Certificate: &sdk.DeployCertificateContext{Domains: []string{"*.example.com"}},
+	})
+	if err != nil {
+		t.Fatalf("ValidateRequest rejected a matching wildcard SAN: %v", err)
+	}
+
+	err = handler.ValidateRequest(context.Background(), sdk.DeployValidateRequest{
+		Kind:        tencent.Kind,
+		Config:      config,
+		Certificate: &sdk.DeployCertificateContext{Domains: []string{"cdn.example.com"}},
+	})
+	providertest.AssertInvalidConfigError(t, err, target.FieldCDNDomain)
+	if !strings.Contains(err.Error(), "must contain the same wildcard name") {
+		t.Fatalf("wildcard coverage error lost wildcard wording: %v", err)
 	}
 }
 

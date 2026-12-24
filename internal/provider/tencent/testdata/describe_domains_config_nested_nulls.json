@@ -1,0 +1,45 @@
+{
+  "Response": {
+    "RequestId": "req-nested-nulls",
+    "Domains": [
+      {
+        "Domain": "cdn.example.com",
+        "Status": "online",
+        "Advance": "on",
+        "Https": {
+          "Switch": "on",
+          "Http2": "on",
+          "Spdy": null,
+          "OcspStapling": null,
+          "VerifyClient": "off",
+          "SslStatus": "on",
+          "TlsVersion": null,
+          "Hsts": {
+            "Switch": null,
+            "MaxAge": null,
+            "IncludeSubDomains": null
+          },
+          "CertInfo": {
+            "Certificate": "old-certificate",
+            "PrivateKey": "old-private-key",
+            "CertId": "old-cert-id",
+            "CertName": "old-cert-name",
+            "ExpireTime": "2026-01-01T00:00:00Z",
+            "DeployTime": "2025-01-01T00:00:00Z",
+            "Message": "remote-marker",
+            "From": "manual"
+          },
+          "ClientCertInfo": {
+            "Certificate": null,
+            "CertName": null,
+            "ExpireTime": null,
+            "DeployTime": null,
+            "Message": null,
+            "From": null,
+            "PrivateKey": null
+          }
+        }
+      }
+    ]
+  }
+}

@@ -112,6 +112,25 @@ func TestValidateAliyunAcceptsWildcardSyntaxWithoutNetwork(t *testing.T) {
 	}
 }
 
+func TestValidateTencentAcceptsWildcardSyntaxWithoutNetwork(t *testing.T) {
+	handler := handlerWith(tencent.New())
+
+	err := handler.Validate(context.Background(), tencent.Kind, map[string]string{
+		"secret_id":           "test-id",
+		"secret_key":          "test-secret",
+		target.FieldCDNDomain: "*.example.com",
+	})
+	if err != nil {
+		t.Fatalf("Validate rejected wildcard syntax without contacting the provider: %v", err)
+	}
+}
+
+func TestTencentProviderSupportsWildcardExpansion(t *testing.T) {
+	if _, ok := tencent.New().(provider.ConfigExpander); !ok {
+		t.Fatalf("Tencent Cloud CDN provider does not implement provider.ConfigExpander")
+	}
+}
+
 func TestPushExpandsBeforeCertificateValidation(t *testing.T) {
 	cert := providertest.MakeCertificate(t, []string{"a.example.com", "b.example.com"})
 	base := &fakeProvider{

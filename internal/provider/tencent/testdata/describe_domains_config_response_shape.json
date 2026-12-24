@@ -1,0 +1,35 @@
+{
+  "Response": {
+    "RequestId": "req-fixture",
+    "Domains": [
+      {
+        "Domain": "cdn.example.com",
+        "Status": "online",
+        "Advance": "on",
+        "Https": {
+          "Switch": "on",
+          "Http2": "on",
+          "Spdy": "off",
+          "OcspStapling": "on",
+          "VerifyClient": "off",
+          "SslStatus": "on",
+          "TlsVersion": [
+            "TLSv1.2",
+            "TLSv1.3"
+          ],
+          "Hsts": {
+            "Switch": "on",
+            "MaxAge": 31536000,
+            "IncludeSubDomains": "on"
+          },
+          "CertInfo": null,
+          "ClientCertInfo": null,
+          "ServerCertificate": "legacy-server-certificate",
+          "UnknownFutureField": {
+            "Nested": null
+          }
+        }
+      }
+    ]
+  }
+}
