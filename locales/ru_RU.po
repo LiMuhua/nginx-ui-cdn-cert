@@ -89,8 +89,8 @@ msgstr "ID конфигурации TLS"
 msgid "Secret paired with the credential ID; used to sign CDN API requests."
 msgstr "Секрет, связанный с идентификатором учётных данных; используется для подписи запросов к API CDN."
 
-msgid "Each entry is one domain. Exact hostnames and *.example.com wildcards are accepted; wildcard support depends on the target type. IP addresses are not accepted."
-msgstr "Каждая запись — один домен. Принимаются точные имена хостов и подстановочные знаки *.example.com; поддержка подстановочных знаков зависит от типа цели. IP-адреса не принимаются."
+msgid "Each entry is one domain. Exact hostnames and *.example.com wildcards are accepted. IP addresses are not accepted."
+msgstr "Каждая запись — один домен. Принимаются точные имена хостов и подстановочные знаки *.example.com. IP-адреса не принимаются."
 
 msgid "Optional; leave empty to use the default region."
 msgstr "Необязательно; оставьте пустым, чтобы использовать регион по умолчанию."

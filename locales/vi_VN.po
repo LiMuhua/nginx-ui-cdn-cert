@@ -89,8 +89,8 @@ msgstr "ID cấu hình TLS"
 msgid "Secret paired with the credential ID; used to sign CDN API requests."
 msgstr "Khóa bí mật đi kèm ID thông tin xác thực; dùng để ký các yêu cầu API CDN."
 
-msgid "Each entry is one domain. Exact hostnames and *.example.com wildcards are accepted; wildcard support depends on the target type. IP addresses are not accepted."
-msgstr "Mỗi mục là một tên miền. Chấp nhận tên máy chủ chính xác và ký tự đại diện *.example.com; hỗ trợ ký tự đại diện tùy thuộc vào loại đích. Không chấp nhận địa chỉ IP."
+msgid "Each entry is one domain. Exact hostnames and *.example.com wildcards are accepted. IP addresses are not accepted."
+msgstr "Mỗi mục là một tên miền. Chấp nhận tên máy chủ chính xác và ký tự đại diện *.example.com. Không chấp nhận địa chỉ IP."
 
 msgid "Optional; leave empty to use the default region."
 msgstr "Tùy chọn; để trống để dùng khu vực mặc định."

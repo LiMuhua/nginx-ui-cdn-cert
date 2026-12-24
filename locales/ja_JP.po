@@ -21,8 +21,8 @@ msgstr "認証情報 ID とペアになるシークレット。CDN API リクエ
 msgid "CDN domains"
 msgstr "CDN ドメイン"
 
-msgid "Each entry is one domain. Exact hostnames and *.example.com wildcards are accepted; wildcard support depends on the target type. IP addresses are not accepted."
-msgstr "各項目に 1 つのドメインを指定します。完全なホスト名と *.example.com ワイルドカードを使用できます。ワイルドカードのサポートはターゲットの種類によって異なります。IP アドレスは使用できません。"
+msgid "Each entry is one domain. Exact hostnames and *.example.com wildcards are accepted. IP addresses are not accepted."
+msgstr "各項目に 1 つのドメインを指定します。完全なホスト名と *.example.com ワイルドカードを使用できます。IP アドレスは使用できません。"
 
 msgid "Certificate region"
 msgstr "証明書リージョン"

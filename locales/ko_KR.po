@@ -21,8 +21,8 @@ msgstr "자격 증명 ID와 쌍을 이루는 시크릿이며 CDN API 요청에 �
 msgid "CDN domains"
 msgstr "CDN 도메인"
 
-msgid "Each entry is one domain. Exact hostnames and *.example.com wildcards are accepted; wildcard support depends on the target type. IP addresses are not accepted."
-msgstr "각 항목에 하나의 도메인을 입력합니다. 정확한 호스트 이름과 *.example.com 와일드카드를 사용할 수 있으며, 와일드카드 지원 여부는 대상 유형에 따라 다릅니다. IP 주소는 사용할 수 없습니다."
+msgid "Each entry is one domain. Exact hostnames and *.example.com wildcards are accepted. IP addresses are not accepted."
+msgstr "각 항목에 하나의 도메인을 입력합니다. 정확한 호스트 이름과 *.example.com 와일드카드를 사용할 수 있습니다. IP 주소는 사용할 수 없습니다."
 
 msgid "Certificate region"
 msgstr "인증서 리전"

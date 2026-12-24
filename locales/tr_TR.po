@@ -89,8 +89,8 @@ msgstr "TLS yapılandırma ID’si"
 msgid "Secret paired with the credential ID; used to sign CDN API requests."
 msgstr "Kimlik bilgisi kimliğiyle eşleştirilmiş gizli anahtar; CDN API isteklerini imzalamak için kullanılır."
 
-msgid "Each entry is one domain. Exact hostnames and *.example.com wildcards are accepted; wildcard support depends on the target type. IP addresses are not accepted."
-msgstr "Her giriş bir alan adıdır. Tam ana bilgisayar adları ve *.example.com joker karakterleri kabul edilir; joker karakter desteği hedef türüne bağlıdır. IP adresleri kabul edilmez."
+msgid "Each entry is one domain. Exact hostnames and *.example.com wildcards are accepted. IP addresses are not accepted."
+msgstr "Her giriş bir alan adıdır. Tam ana bilgisayar adları ve *.example.com joker karakterleri kabul edilir. IP adresleri kabul edilmez."
 
 msgid "Optional; leave empty to use the default region."
 msgstr "İsteğe bağlıdır; varsayılan bölgeyi kullanmak için boş bırakın."

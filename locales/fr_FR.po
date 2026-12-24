@@ -90,8 +90,8 @@ msgstr "TLS Configuration ID"
 msgid "Secret paired with the credential ID; used to sign CDN API requests."
 msgstr "Secret associé à l'ID d'identification ; utilisé pour signer les requêtes de l'API CDN."
 
-msgid "Each entry is one domain. Exact hostnames and *.example.com wildcards are accepted; wildcard support depends on the target type. IP addresses are not accepted."
-msgstr "Chaque entrée correspond à un domaine. Les noms d'hôte exacts et les jokers *.example.com sont acceptés ; la prise en charge des jokers dépend du type de cible. Les adresses IP ne sont pas acceptées."
+msgid "Each entry is one domain. Exact hostnames and *.example.com wildcards are accepted. IP addresses are not accepted."
+msgstr "Chaque entrée correspond à un domaine. Les noms d'hôte exacts et les jokers *.example.com sont acceptés. Les adresses IP ne sont pas acceptées."
 
 msgid "Optional; leave empty to use the default region."
 msgstr "Facultatif ; laissez vide pour utiliser la région par défaut."

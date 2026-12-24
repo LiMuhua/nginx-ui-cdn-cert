@@ -21,8 +21,8 @@ msgstr "與憑證 ID 配對的密鑰，用於簽署 CDN API 請求。"
 msgid "CDN domains"
 msgstr "CDN域名"
 
-msgid "Each entry is one domain. Exact hostnames and *.example.com wildcards are accepted; wildcard support depends on the target type. IP addresses are not accepted."
-msgstr "每項一個網域。支援精確主機名稱與 *.example.com 萬用字元，萬用字元支援取決於目標類型；不接受 IP 位址。"
+msgid "Each entry is one domain. Exact hostnames and *.example.com wildcards are accepted. IP addresses are not accepted."
+msgstr "每項一個網域。支援精確主機名稱與 *.example.com 萬用字元；不接受 IP 位址。"
 
 msgid "Certificate region"
 msgstr "憑證區域"
