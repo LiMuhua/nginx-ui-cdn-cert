@@ -1,0 +1,39 @@
+{
+  "$schema": "https://plugins.nginxui.com/schema/store.schema.json",
+  "name": {
+    "en": "CDN Certificate Deploy",
+    "zh_CN": "CDN 证书部署",
+    "zh_TW": "CDN 憑證部署",
+    "fr_FR": "Déploiement de certificats CDN",
+    "es": "Despliegue de certificados CDN",
+    "de_DE": "CDN-Zertifikatsbereitstellung",
+    "ru_RU": "Развёртывание сертификатов CDN",
+    "vi_VN": "Triển khai chứng chỉ CDN",
+    "ko_KR": "CDN 인증서 배포",
+    "tr_TR": "CDN Sertifika Dağıtımı",
+    "ar": "نشر شهادات CDN",
+    "uk_UA": "Розгортання сертифікатів CDN",
+    "ja_JP": "CDN 証明書デプロイ",
+    "pt_PT": "Implementação de certificados CDN",
+    "it_IT": "Distribuzione certificati CDN",
+    "sv_SE": "Distribution av CDN-certifikat"
+  },
+  "description": {
+    "en": "Provides CDN synchronization for certificate deployment, supporting Aliyun, Tencent Cloud, Huawei Cloud, Baidu AI Cloud, Volcengine, Qiniu, UCloud, Cloudflare, Bunny, and Fastly.",
+    "zh_CN": "为证书部署提供 CDN 同步能力，支持阿里云、腾讯云、华为云、百度智能云、火山引擎、七牛云、UCloud、Cloudflare、Bunny 和 Fastly。",
+    "zh_TW": "為憑證部署提供 CDN 同步功能，支援阿里雲、騰訊雲、華為雲、百度智能雲、火山引擎、七牛雲、UCloud、Cloudflare、Bunny 與 Fastly。",
+    "fr_FR": "Synchronisation CDN pour le déploiement de certificats, compatible avec Aliyun, Tencent Cloud, Huawei Cloud, Baidu AI Cloud, Volcengine, Qiniu, UCloud, Cloudflare, Bunny et Fastly.",
+    "es": "Sincronización de CDN para el despliegue de certificados, compatible con Aliyun, Tencent Cloud, Huawei Cloud, Baidu AI Cloud, Volcengine, Qiniu, UCloud, Cloudflare, Bunny y Fastly.",
+    "de_DE": "CDN-Synchronisierung für die Bereitstellung von Zertifikaten; unterstützt werden Aliyun, Tencent Cloud, Huawei Cloud, Baidu AI Cloud, Volcengine, Qiniu, UCloud, Cloudflare, Bunny und Fastly.",
+    "ru_RU": "Синхронизация с CDN при развёртывании сертификатов; поддерживаются Aliyun, Tencent Cloud, Huawei Cloud, Baidu AI Cloud, Volcengine, Qiniu, UCloud, Cloudflare, Bunny и Fastly.",
+    "vi_VN": "Đồng bộ CDN khi triển khai chứng chỉ, hỗ trợ Aliyun, Tencent Cloud, Huawei Cloud, Baidu AI Cloud, Volcengine, Qiniu, UCloud, Cloudflare, Bunny và Fastly.",
+    "ko_KR": "인증서 배포 시 CDN 동기화를 제공하며 Aliyun, Tencent Cloud, Huawei Cloud, Baidu AI Cloud, Volcengine, Qiniu, UCloud, Cloudflare, Bunny, Fastly를 지원합니다.",
+    "tr_TR": "Sertifika dağıtımı için CDN eşitlemesi sağlar; Aliyun, Tencent Cloud, Huawei Cloud, Baidu AI Cloud, Volcengine, Qiniu, UCloud, Cloudflare, Bunny ve Fastly desteklenir.",
+    "ar": "مزامنة CDN لنشر الشهادات، مع دعم Aliyun وTencent Cloud وHuawei Cloud وBaidu AI Cloud وVolcengine وQiniu وUCloud وCloudflare وBunny وFastly.",
+    "uk_UA": "Синхронізація з CDN під час розгортання сертифікатів; підтримуються Aliyun, Tencent Cloud, Huawei Cloud, Baidu AI Cloud, Volcengine, Qiniu, UCloud, Cloudflare, Bunny і Fastly.",
+    "ja_JP": "証明書デプロイ用の CDN 同期機能です。Aliyun、Tencent Cloud、Huawei Cloud、Baidu AI Cloud、Volcengine、Qiniu、UCloud、Cloudflare、Bunny、Fastly に対応しています。",
+    "pt_PT": "Sincronização de CDN para a implementação de certificados, com suporte a Aliyun, Tencent Cloud, Huawei Cloud, Baidu AI Cloud, Volcengine, Qiniu, UCloud, Cloudflare, Bunny e Fastly.",
+    "it_IT": "Sincronizzazione CDN per la distribuzione dei certificati, con supporto per Aliyun, Tencent Cloud, Huawei Cloud, Baidu AI Cloud, Volcengine, Qiniu, UCloud, Cloudflare, Bunny e Fastly.",
+    "sv_SE": "CDN-synkronisering för distribution av certifikat, med stöd för Aliyun, Tencent Cloud, Huawei Cloud, Baidu AI Cloud, Volcengine, Qiniu, UCloud, Cloudflare, Bunny och Fastly."
+  }
+}

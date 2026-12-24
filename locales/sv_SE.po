@@ -1,0 +1,142 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: io.github.limuhua.cdn-cert\n"
+"Language: sv_SE\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgid "Aliyun CDN"
+msgstr "Aliyun CDN"
+
+msgid "Tencent Cloud CDN"
+msgstr "Tencent Cloud CDN"
+
+msgid "Huawei Cloud CDN"
+msgstr "Huawei Cloud CDN"
+
+msgid "Baidu AI Cloud CDN"
+msgstr "Baidu AI Cloud CDN"
+
+msgid "Volcengine CDN"
+msgstr "Volcengine CDN"
+
+msgid "Qiniu CDN"
+msgstr "Qiniu CDN"
+
+msgid "UCloud CDN"
+msgstr "UCloud CDN"
+
+msgid "Cloudflare CDN"
+msgstr "Cloudflare CDN"
+
+msgid "Bunny CDN"
+msgstr "Bunny CDN"
+
+msgid "Fastly CDN"
+msgstr "Fastly CDN"
+
+msgid "AccessKey ID"
+msgstr "AccessKey ID"
+
+msgid "AccessKey Secret"
+msgstr "AccessKey Secret"
+
+msgid "CDN domains"
+msgstr "CDN-domäner"
+
+msgid "Certificate region"
+msgstr "Certifikatregion"
+
+msgid "Secret ID"
+msgstr "Secret ID"
+
+msgid "Secret Key"
+msgstr "Secret Key"
+
+msgid "Enterprise project ID"
+msgstr "Företagsprojekt-ID"
+
+msgid "Secret Access Key"
+msgstr "Secret Access Key"
+
+msgid "Access Key"
+msgstr "Access Key"
+
+msgid "API public key"
+msgstr "Offentlig API-nyckel"
+
+msgid "API private key"
+msgstr "Privat API-nyckel"
+
+msgid "Project ID"
+msgstr "Projekt-ID"
+
+msgid "API Token"
+msgstr "API-token"
+
+msgid "Zone ID"
+msgstr "Zone-ID"
+
+msgid "API Key"
+msgstr "API-nyckel"
+
+msgid "Pull Zone ID"
+msgstr "Pull Zone-ID"
+
+msgid "TLS Configuration ID"
+msgstr "TLS-konfigurations-ID"
+
+msgid "Secret paired with the credential ID; used to sign CDN API requests."
+msgstr "Hemlig nyckel som hör ihop med autentiserings-ID:t; används för att signera CDN-API-förfrågningar."
+
+msgid "Each entry is one domain. Exact hostnames and *.example.com wildcards are accepted. IP addresses are not accepted."
+msgstr "Varje post är en domän. Exakta värdnamn och jokertecken i formen *.example.com accepteras. IP-adresser accepteras inte."
+
+msgid "Optional; leave empty to use the default region."
+msgstr "Valfritt; lämna tomt för att använda standardregionen."
+
+msgid "Tencent Cloud API Secret ID. Use a sub-account with only the required permissions."
+msgstr "Tencent Cloud API Secret ID. Använd ett underkonto med endast de nödvändiga behörigheterna."
+
+msgid "Huawei Cloud AccessKey ID. Use a sub-account with only the required permissions."
+msgstr "Huawei Cloud AccessKey ID. Använd ett underkonto med endast de nödvändiga behörigheterna."
+
+msgid "Optional. When set, requests include the enterprise_project_id parameter."
+msgstr "Valfritt. När det anges innehåller förfrågningar parametern enterprise_project_id."
+
+msgid "Baidu AI Cloud AccessKey ID. Use a sub-account with only the required permissions."
+msgstr "Baidu AI Cloud AccessKey ID. Använd ett underkonto med endast de nödvändiga behörigheterna."
+
+msgid "Volcengine AccessKey ID. Use a sub-account with only the required permissions."
+msgstr "Volcengine AccessKey ID. Använd ett underkonto med endast de nödvändiga behörigheterna."
+
+msgid "Qiniu Access Key. Use a sub-account with only the required permissions."
+msgstr "Qiniu Access Key. Använd ett underkonto med endast de nödvändiga behörigheterna."
+
+msgid "UCloud API public key (AccessKey ID). Use a sub-account with only the required permissions."
+msgstr "UCloud API:s offentliga nyckel (AccessKey ID). Använd ett underkonto med endast de nödvändiga behörigheterna."
+
+msgid "Private key paired with the public key; used to sign UCloud API requests."
+msgstr "Privat nyckel som hör ihop med den offentliga nyckeln; används för att signera UCloud-API-förfrågningar."
+
+msgid "Optional; leave empty to use the default project."
+msgstr "Valfritt; lämna tomt för att använda standardprojektet."
+
+msgid "Cloudflare API Token used to manage Zone custom certificates."
+msgstr "Cloudflare API-token som används för att hantera anpassade certifikat för zonen."
+
+msgid "Zone ID that owns the domains; find it on the Cloudflare dashboard overview page."
+msgstr "Zone-ID:t som äger domänerna; finns på översiktssidan i Cloudflare-konsolen."
+
+msgid "Bunny CDN account API Key."
+msgstr "API-nyckel för Bunny CDN-kontot."
+
+msgid "Numeric Pull Zone ID shown on the Bunny CDN Pull Zone page."
+msgstr "Numeriskt Pull Zone-ID som visas på Bunny CDN:s Pull Zone-sida."
+
+msgid "Fastly API Token used to manage TLS certificates."
+msgstr "Fastly API-token som används för att hantera TLS-certifikat."
+
+msgid "Optional; leave empty to use the default Fastly TLS configuration."
+msgstr "Valfritt; lämna tomt för att använda standardkonfigurationen för Fastly TLS."

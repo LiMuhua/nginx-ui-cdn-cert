@@ -120,6 +120,14 @@
         "cert.deploy": "Ricevere il certificato e la chiave privata quando Nginx UI distribuisce un certificato su una destinazione CDN.",
         "network": "Chiamare l'API del provider CDN selezionato e impostare il certificato sui domini accelerati configurati."
       }
+    },
+    "sv_SE": {
+      "name": "Distribution av CDN-certifikat",
+      "description": "CDN-synkronisering för distribution av certifikat, med stöd för Aliyun, Tencent Cloud, Huawei Cloud, Baidu AI Cloud, Volcengine, Qiniu, UCloud, Cloudflare, Bunny och Fastly.",
+      "permission_reasons": {
+        "cert.deploy": "Ta emot certifikatet och den privata nyckeln när Nginx UI distribuerar ett certifikat till ett CDN-mål.",
+        "network": "Anropa API:et för den valda CDN-leverantören och installera certifikatet på de konfigurerade accelererade domänerna."
+      }
     }
   },
   "content": {
